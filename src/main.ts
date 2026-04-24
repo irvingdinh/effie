@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, nativeTheme } from "electron";
 import started from "electron-squirrel-startup";
 
 if (started) app.quit();
@@ -9,6 +9,7 @@ const createWindow = () => {
   const mainWindow = new BrowserWindow({
     width: 1920,
     height: 1080,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#26282C" : "#e9eaee",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
     },

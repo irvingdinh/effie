@@ -1,0 +1,51 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Inter Variable", sans-serif;
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  --text-xs: 9.75px;
+  --text-xs--line-height: 13px;
+  --text-sm: 11.375px;
+  --text-sm--line-height: 16.25px;
+  --text-base: 13px;
+  --text-base--line-height: 19.5px;
+  --text-lg: 14.625px;
+  --text-lg--line-height: 22.75px;
+  --text-xl: 16.25px;
+  --text-xl--line-height: 22.75px;
+  --text-2xl: 19.5px;
+  --text-2xl--line-height: 26px;
+  --text-3xl: 24.375px;
+  --text-3xl--line-height: 29.25px;
+  --text-4xl: 29.25px;
+  --text-4xl--line-height: 32.5px;
+  --text-5xl: 39px;
+  --text-5xl--line-height: 1;
+}
+
+:root {
+  color-scheme: light;
+  --background: rgba(233, 234, 238, 1);
+  --foreground: rgba(0, 0, 0, 1);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: rgba(38, 40, 44, 1);
+  --foreground: rgba(209, 211, 217, 1);
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  html {
+    @apply font-sans text-base antialiased;
+  }
+}
