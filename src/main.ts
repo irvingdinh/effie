@@ -9,7 +9,7 @@ const createWindow = () => {
   const mainWindow = new BrowserWindow({
     width: 1920,
     height: 1080,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#26282C" : "#e9eaee",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
     },
