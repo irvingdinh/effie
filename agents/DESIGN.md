@@ -202,8 +202,8 @@ src/app/
                                            typeormForRoot, typeormForFeature]
   filesystem/                         Filesystem capabilities (directory listing
                                       now; file read/watch later — used by the
-                                      directory-tree picker, file explorer,
-                                      file editor, git viewer, etc.)
+                                      folder picker, file explorer, file
+                                      editor, git viewer, etc.)
     filesystem.module.ts
     rpc/directory.rpc.ts                @RpcHandler("filesystem.directory.list")
   workspace/                          Feature module — workspace CRUD
@@ -476,12 +476,11 @@ State:
 
 ### Add-Workspace Dialog: name auto-fill
 
-The dialog has two fields, _Folder_ (text input + tree picker) and
-_Name_ (text input). The name is auto-derived in the renderer, not the
-backend:
+The dialog has two fields, _Folder_ (folder picker) and _Name_ (text
+input). The name is auto-derived in the renderer, not the backend:
 
 - Component tracks a `nameTouched` boolean. It starts `false`.
-- Whenever the folder changes (tree click or input typing) and
+- Whenever the folder changes (any picker navigation step) and
   `nameTouched` is still `false`, the name field is set to
   `basename(cwd)` automatically.
 - The first manual edit to the name field flips `nameTouched` to
@@ -497,59 +496,73 @@ and rejects empty names — defense in depth — but the contract reflects
 ### Add-Workspace Dialog: folder picker
 
 IDEA.md describes the dialog's left half as "folder selector
-(file-explorer style)." We build a _custom_ in-app tree picker for the
-folder, deliberately _not_ `dialog.showOpenDialog` (Electron's native
-picker), for two reasons:
+(file-explorer style)." We build a _custom_ in-app picker, deliberately
+_not_ `dialog.showOpenDialog` (Electron's native picker), so it can be
+driven by Playwright / WebdriverIO in tests — native OS dialogs can't.
 
-1. _Automation testability_ — native OS dialogs cannot be driven by
-   Playwright / WebdriverIO. A custom tree is fully scriptable in the
-   renderer.
-2. _Reuse_ — the same component (`<DirectoryTree>`, see below) becomes
-   the file explorer in the workspace tools `files` aside, with
-   different props.
+Picker model: _single-level_ navigation, finder-style. The picker
+renders the contents of one folder at a time. The folder currently on
+screen _is_ the selection — there's no separate "click to select" vs
+"double-click to enter" gesture. Clicking a subfolder navigates into
+it (and selects it). A `..` row at the top of the list goes up one
+level, and the header is a clickable breadcrumb of the current path
+for fast deep-jumps.
 
-Layout: text input on top (accepts an absolute path), tree below. The
-two are loosely synced: clicking a tree node writes its absolute path
-into the input (tree → input). Typing into the input does not
-auto-expand the tree (input → tree is deferred).
+Why single-level rather than the recursive expand/collapse tree it
+used to be: the picker's job is "pick a folder," and a multi-level
+tree complicates that with two competing affordances (expand vs
+select). The single-level model removes the ambiguity (cwd ==
+selection) and keeps the dialog simple. The eventual workspace _files_
+aside will get its own multi-level `<FileTree>` molecule when that
+feature lands; the two share the `filesystem.directory.list` RPC and
+`DirectoryEntry` type, not UI code.
 
-### `<DirectoryTree>` molecule
+Layout: header (breadcrumb + show-hidden eye toggle) on top, scrollable
+folder list below. No standalone path Input — the breadcrumb is the
+source of truth for the current path. A "Go to path…" popover for
+free-text entry is deferred; not blocking for first use.
 
-`src/renderer/components/molecules/directory-tree/` — a generic,
-configurable directory tree.
+### `<FolderPicker>` molecule
+
+`src/renderer/components/molecules/folder-picker/` — single-level
+folder navigator used by the Add-Workspace dialog.
 
 Props:
 
-- `initialRoot?: string` — the path the tree initially shows. Optional;
-  when omitted, the tree calls `filesystem.directory.list` with no
-  `path` argument, the backend defaults to `homedir()`, and the tree
-  adopts the resolved `path` from the response as its root. This
-  avoids needing the renderer to know `homedir()` synchronously (which
-  would otherwise force exposing it via the preload).
-- `onSelect(path)` — called when a node is clicked.
-- `selectedPath?` — the currently-highlighted node.
-- `showFiles?` — `false` by default; the picker uses folders-only,
-  the future file explorer flips this to `true`.
-- `enableUpAffordance?` — when `true`, shows an "Up" button that
-  re-roots the tree at `dirname(currentRoot)`. The picker enables it
-  so the user can climb above `~`.
+- `value: string` — the current folder (also the selection). Empty
+  string means "not yet bootstrapped" — the picker calls
+  `filesystem.directory.list` with no `path` argument, the backend
+  defaults to `homedir()`, and the picker calls `onChange` once with
+  the resolved path so the parent adopts it. This avoids needing the
+  renderer to know `homedir()` synchronously.
+- `onChange(path)` — called on every navigation step, including the
+  bootstrap callback above. Every step (clicking a subfolder,
+  clicking `..`, clicking a breadcrumb segment) is treated as a
+  selection — there is no separate commit gesture.
 
 Behavior:
 
-- _Lazy-load_ on expand via the `filesystem.directory.list` RPC (one
-  TanStack Query per path, key `["filesystem.directory.list", path]`).
-- _Bootstrap (no `initialRoot`)_: the top-level entries query fires
-  with `path: undefined` under cache key
-  `["filesystem.directory.list", null]`. When the response arrives, the
-  query function pre-seeds the cache under the resolved-path key
-  (`["filesystem.directory.list", result.path]`) and signals the parent
-  to adopt that path as the root, so the subsequent re-render hits
-  cache instead of refetching.
-- _Hidden entries_ (dotfiles) shown by default; a toggle is deferred.
-- _Sort_ — directories first, then files; alphabetical within each
-  group.
+- _One query per folder_, key `["filesystem.directory.list", value]`,
+  via TanStack Query. Bootstrap (`value === ""`) fires with
+  `path: undefined` under cache key
+  `["filesystem.directory.list", null]`; the query function pre-seeds
+  the cache under the resolved-path key so the re-render after
+  `onChange` hits cache.
+- _Header_: clickable breadcrumb of the current path (each segment is
+  a button → navigate to that ancestor); show-hidden eye toggle on the
+  right (local component state, no persistence).
+- _List_: `..` row first (omitted at `/`), then folder rows
+  alphabetically. No row-level selection highlight — selection is
+  implied by the header.
+- _Hidden entries_ (dotfiles): hidden by default; the eye toggle
+  reveals them.
+- _Files_: not rendered. The picker is folder-only by definition;
+  there is no `showFiles` knob.
 - _Symlinks_ pointing at directories are navigable (`statSync` follow
-  on the main side).
+  on the main side, same as before).
+- _Posix-only_ path math (split by `/`, leading `/` is the root). Effie
+  is macOS-first per `IDEA.md`; Windows path separators (`\`) aren't
+  handled.
 
 ## Out-of-Layout Concerns
 

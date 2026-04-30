@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontalIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { DirectoryTree } from "@/renderer/components/molecules/directory-tree";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,20 +21,11 @@ import {
   CardTitle,
 } from "@/renderer/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/renderer/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/renderer/components/ui/dropdown-menu";
-import { Input } from "@/renderer/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -44,12 +34,13 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/renderer/components/ui/item";
-import { Label } from "@/renderer/components/ui/label";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
 import { Skeleton } from "@/renderer/components/ui/skeleton";
 import { rpc, RpcError } from "@/renderer/lib/rpc";
 import { cn } from "@/renderer/lib/utils";
-import { type Workspace, WORKSPACE_NAME_MAX_LENGTH } from "@/shared/rpc";
+import type { Workspace } from "@/shared/rpc";
+
+import { CreateWorkspaceDialog } from "./create-dialog";
 
 export const WorkspaceSidebar = () => {
   const [createOpen, setCreateOpen] = useState(false);
@@ -160,134 +151,6 @@ const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
         </DropdownMenu>
       </ItemActions>
     </Item>
-  );
-};
-
-type CreateWorkspaceDialogProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-};
-
-const CreateWorkspaceDialog = ({
-  open,
-  onOpenChange,
-}: CreateWorkspaceDialogProps) => {
-  const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [cwd, setCwd] = useState("");
-  // Tracks whether the user has manually edited the name field. Until they
-  // do, picking a folder auto-fills the name with that folder's basename.
-  // After the first manual edit, the name is owned by the user and we stop
-  // overwriting it.
-  const [nameTouched, setNameTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setCwd("");
-      setNameTouched(false);
-      setError(null);
-    }
-  }, [open]);
-
-  const handleCwdChange = (value: string) => {
-    setCwd(value);
-    if (!nameTouched) {
-      // Posix-style basename split: Effie is macOS-first per agents/IDEA.md.
-      const basename = value.split("/").filter(Boolean).pop() ?? "";
-      setName(basename.slice(0, WORKSPACE_NAME_MAX_LENGTH));
-    }
-  };
-
-  const handleNameChange = (value: string) => {
-    setNameTouched(true);
-    setName(value);
-  };
-
-  const mutation = useMutation({
-    mutationFn: (input: { name: string; cwd: string }) =>
-      rpc("workspace.workspace.create", input),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-      onOpenChange(false);
-    },
-    onError: (err) => {
-      setError(err instanceof RpcError ? err.message : String(err));
-    },
-  });
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    mutation.mutate({ name: name.trim(), cwd });
-  };
-
-  const canSubmit =
-    cwd.length > 0 && name.trim().length > 0 && !mutation.isPending;
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>New workspace</DialogTitle>
-          <DialogDescription>
-            Pick a folder for this workspace. Effie runs Claude Code rooted at
-            this path.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="workspace-cwd">Folder</Label>
-            <Input
-              id="workspace-cwd"
-              value={cwd}
-              onChange={(e) => handleCwdChange(e.target.value)}
-              placeholder="/absolute/path/to/folder"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <DirectoryTree
-              selectedPath={cwd}
-              onSelect={handleCwdChange}
-              enableUpAffordance
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="workspace-name">Name</Label>
-            <Input
-              id="workspace-name"
-              value={name}
-              onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="Workspace name"
-              maxLength={WORKSPACE_NAME_MAX_LENGTH}
-              autoComplete="off"
-            />
-          </div>
-
-          {error ? (
-            <p className="text-destructive text-xs" role="alert">
-              {error}
-            </p>
-          ) : null}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => onOpenChange(false)}
-              disabled={mutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSubmit}>
-              {mutation.isPending ? "Creating…" : "Create"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 };
 

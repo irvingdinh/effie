@@ -44,10 +44,7 @@ export class WorkspaceService {
 
     const trimmed = input.name.trim();
     if (trimmed.length === 0) {
-      throw new RpcError(
-        rpcErrorCodes.internal,
-        "Workspace name is required.",
-      );
+      throw new RpcError(rpcErrorCodes.internal, "Workspace name is required.");
     }
     const name = trimmed.slice(0, WORKSPACE_NAME_MAX_LENGTH);
 
