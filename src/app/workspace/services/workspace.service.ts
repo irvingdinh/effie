@@ -1,0 +1,75 @@
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { randomUUID } from "crypto";
+import { statSync } from "fs";
+import { isAbsolute } from "path";
+import { Repository } from "typeorm";
+
+import { WorkspaceEntity } from "@/app/core/entities/workspace.entity";
+import { RpcError } from "@/app/rpc";
+import { rpcErrorCodes, WORKSPACE_NAME_MAX_LENGTH } from "@/shared/rpc";
+
+@Injectable()
+export class WorkspaceService {
+  constructor(
+    @InjectRepository(WorkspaceEntity)
+    private readonly workspaceRepository: Repository<WorkspaceEntity>,
+  ) {}
+
+  async create(input: { name: string; cwd: string }): Promise<WorkspaceEntity> {
+    const cwd = input.cwd;
+
+    if (!isAbsolute(cwd)) {
+      throw new RpcError(
+        rpcErrorCodes.pathNotAbsolute,
+        "Workspace folder must be an absolute path.",
+      );
+    }
+
+    let stat;
+    try {
+      stat = statSync(cwd);
+    } catch {
+      throw new RpcError(
+        rpcErrorCodes.pathNotFound,
+        `Folder does not exist: ${cwd}`,
+      );
+    }
+    if (!stat.isDirectory()) {
+      throw new RpcError(
+        rpcErrorCodes.pathNotDirectory,
+        `Path is not a directory: ${cwd}`,
+      );
+    }
+
+    const trimmed = input.name.trim();
+    if (trimmed.length === 0) {
+      throw new RpcError(
+        rpcErrorCodes.internal,
+        "Workspace name is required.",
+      );
+    }
+    const name = trimmed.slice(0, WORKSPACE_NAME_MAX_LENGTH);
+
+    const entity = this.workspaceRepository.create({
+      id: randomUUID(),
+      name,
+      cwd,
+    });
+    return this.workspaceRepository.save(entity);
+  }
+
+  list(): Promise<WorkspaceEntity[]> {
+    return this.workspaceRepository.find({
+      order: { name: "ASC", id: "ASC" },
+    });
+  }
+
+  async delete(id: string): Promise<{ id: string }> {
+    const result = await this.workspaceRepository.delete({ id });
+    if (!result.affected) {
+      throw new RpcError(rpcErrorCodes.notFound, `Workspace not found: ${id}`);
+    }
+    return { id };
+  }
+}

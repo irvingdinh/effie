@@ -1,0 +1,92 @@
+import { z } from "zod";
+
+export const WORKSPACE_NAME_MAX_LENGTH = 127;
+
+export const workspaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  cwd: z.string(),
+});
+
+export type Workspace = z.infer<typeof workspaceSchema>;
+
+const workspaceWorkspaceCreate = {
+  request: z.object({
+    name: z.string(),
+    cwd: z.string(),
+  }),
+  response: workspaceSchema,
+};
+
+const workspaceWorkspaceList = {
+  request: z.object({}),
+  response: z.array(workspaceSchema),
+};
+
+const workspaceWorkspaceDelete = {
+  request: z.object({
+    id: z.string(),
+  }),
+  response: z.object({
+    id: z.string(),
+  }),
+};
+
+export const directoryEntrySchema = z.object({
+  name: z.string(),
+  absolutePath: z.string(),
+  isDirectory: z.boolean(),
+  isHidden: z.boolean(),
+});
+
+export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
+
+const filesystemDirectoryList = {
+  // `path` is optional; when omitted, the backend lists the user's
+  // home directory and returns the resolved path in the response.
+  request: z.object({
+    path: z.string().optional(),
+  }),
+  response: z.object({
+    path: z.string(),
+    entries: z.array(directoryEntrySchema),
+  }),
+};
+
+// RPC method names follow the convention `<module>.<object>.<action>`:
+//   - module: bounded context (workspace, filesystem, ...)
+//   - object: resource type within the module (workspace, directory, file, ...)
+//   - action: verb (create, list, delete, read, ...)
+export const rpcContract = {
+  "workspace.workspace.create": workspaceWorkspaceCreate,
+  "workspace.workspace.list": workspaceWorkspaceList,
+  "workspace.workspace.delete": workspaceWorkspaceDelete,
+  "filesystem.directory.list": filesystemDirectoryList,
+} as const;
+
+export type RpcContract = typeof rpcContract;
+export type RpcMethod = keyof RpcContract;
+
+export type RpcRequest<M extends RpcMethod> = z.infer<
+  RpcContract[M]["request"]
+>;
+export type RpcResponse<M extends RpcMethod> = z.infer<
+  RpcContract[M]["response"]
+>;
+
+export const RPC_CHANNEL = "rpc";
+
+export type RpcEnvelope =
+  | { ok: true; data: unknown }
+  | { ok: false; code: string; message: string };
+
+export const rpcErrorCodes = {
+  unknownMethod: "UNKNOWN_METHOD",
+  notFound: "NOT_FOUND",
+  internal: "INTERNAL",
+  pathNotAbsolute: "PATH_NOT_ABSOLUTE",
+  pathNotFound: "PATH_NOT_FOUND",
+  pathNotDirectory: "PATH_NOT_DIRECTORY",
+} as const;
+
+export type RpcErrorCode = (typeof rpcErrorCodes)[keyof typeof rpcErrorCodes];

@@ -5,11 +5,11 @@
 Before doing any work on this repo, read these two files in `agents/`
 to load the project's product and technical context:
 
-- `agents/IDEA.md` — the product concept (the *what* and *why* of
+- `agents/IDEA.md` — the product concept (the _what_ and _why_ of
   Effie). Describes the workspace / thread model, configuration,
   workspace tools (lightweight editor / Git viewer / terminal),
   positioning, runtime behavior, lifecycle rules, etc.
-- `agents/DESIGN.md` — the technical design (the *how*). Maps
+- `agents/DESIGN.md` — the technical design (the _how_). Maps
   `IDEA.md` to concrete decisions: tech stack, app layout, region
   widths and visibility rules, aside multiplexing, workspace-scoped
   state model, storage layout, etc.
@@ -17,7 +17,7 @@ to load the project's product and technical context:
 ## Operational Guides
 
 Topic-specific guides that capture lessons we've already learned —
-read the matching one *first* whenever the topic comes up, before
+read the matching one _first_ whenever the topic comes up, before
 investigating from scratch:
 
 - `agents/GUIDE_packaging.md` — **production packaging** with
@@ -40,4 +40,4 @@ Rules of the road:
 - When a new operational lesson is worth keeping (a bug class with a
   reusable fix, a multi-step diagnosis, a non-obvious configuration
   pattern), add or update an `agents/GUIDE_<topic>.md` and link it
-  in the *Operational Guides* section above.
+  in the _Operational Guides_ section above.

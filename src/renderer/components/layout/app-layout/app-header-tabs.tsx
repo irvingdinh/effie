@@ -16,7 +16,7 @@ export const AppHeaderTabs = () => {
       style={{ WebkitAppRegion: "no-drag" } as CSSProperties}
     >
       <Tabs>
-        <TabsList>
+        <TabsList className="bg-transparent">
           <TabsTrigger value="welcome">
             <BadgeInfoIcon />
           </TabsTrigger>
