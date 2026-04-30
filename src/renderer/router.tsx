@@ -7,10 +7,15 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 
+import { AppLayout } from "./components/layout/app-layout";
 import { WelcomePage } from "./pages/welcome-page";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Outlet,
+  component: () => (
+    <AppLayout>
+      <Outlet />
+    </AppLayout>
+  ),
 });
 
 const indexRoute = createRoute({

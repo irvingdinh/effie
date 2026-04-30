@@ -10,6 +10,7 @@ const createWindow = () => {
     width: 1920,
     height: 1080,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
+    titleBarStyle: "hidden",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
     },

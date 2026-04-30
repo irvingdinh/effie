@@ -1,7 +1,11 @@
+import { Card, CardContent } from "@/renderer/components/ui/card";
+
 export const WelcomePage = () => {
   return (
-    <div className="p-4">
-      <p>Lorem ipsum dolor sit amet</p>
-    </div>
+    <Card className="h-full">
+      <CardContent>
+        <p>Lorem ipsum dolor sit amet</p>
+      </CardContent>
+    </Card>
   );
 };
