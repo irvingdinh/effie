@@ -1,7 +1,12 @@
+import "reflect-metadata";
+
 import path from "node:path";
 
+import { NestFactory } from "@nestjs/core";
 import { app, BrowserWindow, nativeTheme } from "electron";
 import started from "electron-squirrel-startup";
+
+import { AppModule } from "@/app/app.module";
 
 if (started) app.quit();
 
@@ -25,7 +30,10 @@ const createWindow = () => {
   }
 };
 
-app.on("ready", createWindow);
+app.on("ready", async () => {
+  createWindow();
+  await NestFactory.createApplicationContext(AppModule);
+});
 
 app.on("window-all-closed", () => {
   app.quit();
