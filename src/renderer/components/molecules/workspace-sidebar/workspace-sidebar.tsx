@@ -1,17 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontalIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/renderer/components/ui/alert-dialog";
 import { Button } from "@/renderer/components/ui/button";
 import {
   Card,
@@ -20,36 +9,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/renderer/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/renderer/components/ui/dropdown-menu";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/renderer/components/ui/item";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
-import { Skeleton } from "@/renderer/components/ui/skeleton";
-import { rpc, RpcError } from "@/renderer/lib/rpc";
-import { cn } from "@/renderer/lib/utils";
-import type { Workspace } from "@/shared/rpc";
 
 import { CreateWorkspaceDialog } from "./create-dialog";
+import { WorkspaceList } from "./workspace-list";
 
 export const WorkspaceSidebar = () => {
   const [createOpen, setCreateOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<Workspace | null>(null);
-
-  const { data: workspaces, isLoading } = useQuery({
-    queryKey: ["workspaces"],
-    queryFn: () => rpc("workspace.workspace.list", {}),
-  });
 
   return (
     <Card className="flex h-full flex-col">
@@ -69,158 +35,11 @@ export const WorkspaceSidebar = () => {
       </CardHeader>
       <CardContent className="min-h-0 flex-1 overflow-hidden px-1">
         <ScrollArea className="h-full">
-          {isLoading ? (
-            <SidebarSkeleton />
-          ) : workspaces && workspaces.length > 0 ? (
-            <ItemGroup className="gap-0.5">
-              {workspaces.map((ws) => (
-                <WorkspaceRow
-                  key={ws.id}
-                  workspace={ws}
-                  onRequestDelete={() => setPendingDelete(ws)}
-                />
-              ))}
-            </ItemGroup>
-          ) : (
-            <EmptyState />
-          )}
+          <WorkspaceList />
         </ScrollArea>
       </CardContent>
 
       <CreateWorkspaceDialog open={createOpen} onOpenChange={setCreateOpen} />
-      <DeleteWorkspaceDialog
-        workspace={pendingDelete}
-        onClose={() => setPendingDelete(null)}
-      />
     </Card>
-  );
-};
-
-const SidebarSkeleton = () => (
-  <div className="space-y-2 p-2">
-    {Array.from({ length: 3 }).map((_, i) => (
-      <div key={i} className="space-y-1">
-        <Skeleton className="h-3 w-24" />
-        <Skeleton className="h-2.5 w-32" />
-      </div>
-    ))}
-  </div>
-);
-
-const EmptyState = () => (
-  <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-1 p-4 text-center text-xs">
-    <p>No workspaces yet.</p>
-    <p>
-      Click <span className="font-medium">+</span> to create one.
-    </p>
-  </div>
-);
-
-type WorkspaceRowProps = {
-  workspace: Workspace;
-  onRequestDelete: () => void;
-};
-
-const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
-  return (
-    <Item size="xs" className="group/item">
-      <ItemContent>
-        <ItemTitle className="truncate">{workspace.name}</ItemTitle>
-        <ItemDescription className="truncate" title={workspace.cwd}>
-          {workspace.cwd}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Workspace actions"
-              className="opacity-0 transition-opacity group-focus-within/item:opacity-100 group-hover/item:opacity-100 data-[state=open]:opacity-100"
-            >
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem variant="destructive" onSelect={onRequestDelete}>
-              <Trash2Icon />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ItemActions>
-    </Item>
-  );
-};
-
-type DeleteWorkspaceDialogProps = {
-  workspace: Workspace | null;
-  onClose: () => void;
-};
-
-const DeleteWorkspaceDialog = ({
-  workspace,
-  onClose,
-}: DeleteWorkspaceDialogProps) => {
-  const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (workspace) {
-      setError(null);
-    }
-  }, [workspace]);
-
-  const mutation = useMutation({
-    mutationFn: (id: string) => rpc("workspace.workspace.delete", { id }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-      onClose();
-    },
-    onError: (err) => {
-      setError(err instanceof RpcError ? err.message : String(err));
-    },
-  });
-
-  return (
-    <AlertDialog
-      open={workspace !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete workspace?</AlertDialogTitle>
-          <AlertDialogDescription>
-            <span className="font-medium">{workspace?.name}</span> will be
-            removed from Effie. The folder on disk is not affected.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error ? (
-          <p className="text-destructive text-xs" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={mutation.isPending}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            className={cn(
-              "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-            )}
-            disabled={mutation.isPending}
-            onClick={(event) => {
-              event.preventDefault();
-              if (workspace) mutation.mutate(workspace.id);
-            }}
-          >
-            {mutation.isPending ? "Deleting…" : "Delete"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 };

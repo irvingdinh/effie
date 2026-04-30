@@ -13,11 +13,11 @@ import {
 export const AppSidebar = () => {
   return (
     <div className="flex w-64 flex-col gap-2">
-      <div className="flex-1/2">
+      <div className="min-h-0 flex-1/2">
         <WorkspaceSidebar />
       </div>
 
-      <Card className="flex-1/2">
+      <Card className="min-h-0 flex-1/2">
         <CardHeader className="flex h-6 items-center">
           <CardTitle className="flex-1">Threads</CardTitle>
 

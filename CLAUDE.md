@@ -41,3 +41,18 @@ Rules of the road:
   reusable fix, a multi-step diagnosis, a non-obvious configuration
   pattern), add or update an `agents/GUIDE_<topic>.md` and link it
   in the _Operational Guides_ section above.
+
+## Implementation Rules
+
+Code- and UX-level conventions that apply across the codebase:
+
+- _No loading state for local work in the renderer._ Effie's
+  backend is in-process (`better-sqlite3` + main-process IPC,
+  single-microtask round-trip), so reads — workspace lists, thread
+  metadata, directory listings, etc. — land effectively instantly.
+  Skeletons / spinners there are just a one-frame flash with no
+  signal; render `null` (or the resolved state) during the brief
+  pre-data window instead. _The only_ loading / progress UI in the
+  renderer is reserved for genuinely slow work: streaming responses
+  from the Claude Code agent, long-running CLI invocations, network
+  I/O. Those get explicit progress / streaming UI.

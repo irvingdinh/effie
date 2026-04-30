@@ -110,13 +110,12 @@ export const CreateWorkspaceDialog = ({
           </DialogHeader>
 
           <FieldGroup>
-            <Field>
-              <FieldLabel>Working Directory</FieldLabel>
-              <FolderPicker value={cwd} onChange={handleCwdChange} />
-              {form.formState.errors.cwd ? (
-                <FieldError>{form.formState.errors.cwd.message}</FieldError>
-              ) : null}
-            </Field>
+            {submitError ? (
+              <Alert variant="destructive">
+                <AlertCircleIcon />
+                <AlertDescription>{submitError}</AlertDescription>
+              </Alert>
+            ) : null}
 
             <Field>
               <FieldLabel>Name</FieldLabel>
@@ -133,12 +132,13 @@ export const CreateWorkspaceDialog = ({
               ) : null}
             </Field>
 
-            {submitError ? (
-              <Alert variant="destructive">
-                <AlertCircleIcon />
-                <AlertDescription>{submitError}</AlertDescription>
-              </Alert>
-            ) : null}
+            <Field>
+              <FieldLabel>Working Directory</FieldLabel>
+              <FolderPicker value={cwd} onChange={handleCwdChange} />
+              {form.formState.errors.cwd ? (
+                <FieldError>{form.formState.errors.cwd.message}</FieldError>
+              ) : null}
+            </Field>
           </FieldGroup>
 
           <DialogFooter>
