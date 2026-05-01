@@ -199,6 +199,8 @@ files. Threads are resumable across app restarts via
 - _Single window_ for everything — no multi-window, no per-workspace window.
 - Easy switching between workspaces and threads.
 - _Lists_ for workspaces and threads — no tabs.
+- _Per-row actions_ on workspace and thread rows live in a right-click
+  context menu, not a hover-revealed kebab.
 - _Slash commands_: the user can type slash commands; Effie does _not_
   intercept them — they are passed through to `claude --print` and whatever
   Claude Code does with them is what happens. No picker UI.
@@ -209,6 +211,28 @@ files. Threads are resumable across app restarts via
   - Health check (claude CLI detected? auth state?).
   - Setup the path to the `claude` binary if auto-detect failed.
   - Global _environment variables_ used when invoking the `claude` CLI.
+
+### Layout
+
+The single window is divided into five regions:
+
+- _Top_: a header with the app name and a tab control for the
+  right-hand panel.
+- _Left column_: the workspace list (top half) and the thread list
+  (bottom half).
+- _Center_: the chat with the currently-selected thread, including
+  the composer, streamed messages, and prompt queue.
+- _Right panel_: one of four workspace tools (Welcome, Files, Git,
+  Terminal), selected by the header tab control.
+- _Bottom_: a footer with the current workspace's `cwd` and global
+  app status.
+
+The header's tab control is the single source of truth for which
+workspace tool is showing. Switching tabs hides/shows the views; it
+does _not_ unmount or recreate them — terminal sessions, editor
+buffers, and Git viewer state survive tab switches and workspace
+switches alike. The Welcome tab is global; the other three are
+workspace-scoped.
 
 ## Runtime Behavior
 

@@ -77,8 +77,9 @@ export class WorkspaceService {
       throw new RpcError(rpcErrorCodes.notFound, `Workspace not found: ${id}`);
     }
 
-    // Emit-first, delete-after: a listener failure aborts the cascade with
-    // both rows still intact instead of leaving orphaned thread rows behind.
+    // WHY: emit before delete — a listener failure rejects the cascade
+    // with all rows intact, instead of after with orphans. See
+    // DECISIONS.md "Cross-module events".
     const payload: WorkspaceDeletedPayload = { id };
     await this.eventEmitter.emitAsync(WorkspaceEvents.deleted, payload);
 

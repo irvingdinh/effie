@@ -12,11 +12,8 @@ export class ThreadEntity {
   @PrimaryColumn()
   id!: string;
 
-  /**
-   * Owning workspace id. Plain column + index, no `@ManyToOne` relation —
-   * the cascade on workspace delete is handled at the service layer via
-   * the `workspace.deleted` event, not at the DB level.
-   */
+  // WHY: plain column + index, no `@ManyToOne` — cascade on workspace
+  // delete is service-layer / event-driven (see DECISIONS.md), not a DB FK.
   @Column()
   @Index()
   workspaceId!: string;
@@ -30,7 +27,8 @@ export class ThreadEntity {
   @UpdateDateColumn()
   updatedAt!: Date;
 
-  // Indexed because the threads sidebar paginates ORDER BY lastActivityAt DESC.
+  // WHY: indexed because the threads sidebar paginates
+  // ORDER BY lastActivityAt DESC.
   @Column()
   @Index()
   lastActivityAt!: Date;

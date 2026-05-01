@@ -5,14 +5,36 @@
 Before doing any work on this repo, read these two files in `agents/`
 to load the project's product and technical context:
 
-- `agents/IDEA.md` — the product concept (the _what_ and _why_ of
-  Effie). Describes the workspace / thread model, configuration,
-  workspace tools (lightweight editor / Git viewer / terminal),
-  positioning, runtime behavior, lifecycle rules, etc.
-- `agents/DESIGN.md` — the technical design (the _how_). Maps
-  `IDEA.md` to concrete decisions: tech stack, app layout, region
-  widths and visibility rules, aside multiplexing, workspace-scoped
-  state model, storage layout, etc.
+- `agents/IDEA.md` — the product concept and mental model (the _what_
+  and _why_ of Effie). Describes the workspace / thread model,
+  configuration, workspace tools (lightweight editor / Git viewer /
+  terminal), layout, positioning, runtime behavior, lifecycle rules,
+  etc. Stable; edited only on product changes.
+- `agents/DECISIONS.md` — append-only changelog of cross-cutting,
+  negative-space, and historical technical decisions. Each entry is a
+  short, dated rationale for a choice the code alone doesn't explain.
+  Newest first.
+
+## Repository Map
+
+Top-level directories and their responsibilities. Granularity stops at
+the directory level so the map survives refactors.
+
+- `src/app/` — NestJS application context running in Electron's main
+  process. Contains the RPC dispatcher, core wiring (config, db,
+  events), filesystem capabilities, and the workspace + thread feature
+  module.
+- `src/renderer/` — React app loaded into the `BrowserWindow`. Pages
+  (router targets), the layout shell, molecule components, shadcn UI
+  primitives, hooks, and the renderer's RPC client.
+- `src/shared/` — code shared between main and renderer (today: the
+  RPC contract — zod schemas + derived types).
+- `src/main.ts` / `src/preload.ts` — Electron entry points. `main.ts`
+  boots the Nest container and creates the `BrowserWindow`;
+  `preload.ts` exposes a single `window.api.invoke` over
+  `contextBridge`.
+- `agents/` — `IDEA.md` (vision), `DECISIONS.md` (decision log),
+  `GUIDE_*.md` (operational lessons).
 
 ## Operational Guides
 
@@ -20,7 +42,7 @@ Topic-specific guides that capture lessons we've already learned —
 read the matching one _first_ whenever the topic comes up, before
 investigating from scratch:
 
-- `agents/GUIDE_packaging.md` — **production packaging** with
+- `agents/GUIDE_PACKAGING.md` — **production packaging** with
   `npm run make`. Covers the full failure catalog we've encountered
   (Oxc decorator helpers, `node_modules` stripping, empty-shell
   pruner interactions, peer-dep gaps, version-conflict nesting,
@@ -32,11 +54,7 @@ investigating from scratch:
 
 Rules of the road:
 
-- When `DESIGN.md` and `IDEA.md` disagree, `IDEA.md` wins. Update
-  `DESIGN.md` to match.
 - When a new product idea is introduced, update `IDEA.md` first.
-- When a new technical decision is made (or an existing one changes),
-  update `DESIGN.md` so future sessions inherit it.
 - When a new operational lesson is worth keeping (a bug class with a
   reusable fix, a multi-step diagnosis, a non-obvious configuration
   pattern), add or update an `agents/GUIDE_<topic>.md` and link it
@@ -56,3 +74,22 @@ Code- and UX-level conventions that apply across the codebase:
   renderer is reserved for genuinely slow work: streaming responses
   from the Claude Code agent, long-running CLI invocations, network
   I/O. Those get explicit progress / streaming UI.
+
+- _`// WHY:` comments for local rationale._ When a non-obvious local
+  decision warrants explanation, leave a `// WHY:` comment on the line
+  directly above the decision (or above the block). Keep it 1–4 lines;
+  longer rationale belongs in `agents/DECISIONS.md`. Cross-reference
+  the relevant section of `IDEA.md` or `DECISIONS.md` when the local
+  choice is downstream of a higher-level decision. `// NOTE:`,
+  `// TODO:`, and `// FIXME:` retain their conventional meanings;
+  `// WHY:` is reserved for architectural rationale and stays
+  greppable across the codebase as a class.
+
+- _What goes in `agents/DECISIONS.md`._ Add an entry only when _both_
+  are true: (a) the decision is cross-cutting — spans multiple files,
+  governs a pattern, or is a thing-not-done — AND (b) future readers
+  could not reconstruct the WHY from the code alone. Local-but-
+  non-obvious decisions get a `// WHY:` comment instead. Decisions
+  obvious from the code get neither. Entries are dated, newest first,
+  2–4 lines each; never edited or deleted — a reversal is a new entry
+  with a later date.

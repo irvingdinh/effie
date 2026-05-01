@@ -13,6 +13,8 @@ export const typeormForRoot = TypeOrmModule.forRootAsync({
       type: "better-sqlite3",
       database: join(config.data.dir, "database.sqlite"),
       entities: [...entities],
+      // WHY: schema may wipe between releases — see IDEA.md "Personal-tool
+      // stability bar" and DECISIONS.md "synchronize: true is intentional".
       synchronize: true,
     };
   },

@@ -9,13 +9,9 @@ export class WorkspaceEntity {
   @Index()
   name!: string;
 
-  /**
-   * Working directory for this workspace.
-   *
-   * Intentionally non-unique — a user may create multiple workspaces
-   * pointing at the same directory for different purposes (e.g. separate
-   * threads / contexts rooted in the same repo).
-   */
+  // WHY: non-unique by design — a user may create multiple workspaces
+  // pointing at the same directory for different purposes (e.g. separate
+  // threads / contexts rooted in the same repo). See IDEA.md "Core Model".
   @Column()
   @Index()
   cwd!: string;
