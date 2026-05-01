@@ -21,10 +21,10 @@ export const WorkspaceSidebar = () => {
     <Card className="flex h-full flex-col">
       <CardHeader className="flex h-6 items-center">
         <CardTitle className="flex-1">Workspaces</CardTitle>
-        <CardAction className="self-center">
+        <CardAction className="-mr-2 self-center">
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             onClick={() => setCreateOpen(true)}
             aria-label="New workspace"
             title="New workspace"
@@ -33,7 +33,8 @@ export const WorkspaceSidebar = () => {
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="min-h-0 flex-1 overflow-hidden px-1">
+
+      <CardContent className="min-h-0 flex-1 px-1">
         <ScrollArea className="h-full">
           <WorkspaceList />
         </ScrollArea>

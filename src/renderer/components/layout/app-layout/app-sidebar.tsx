@@ -12,7 +12,7 @@ import {
 
 export const AppSidebar = () => {
   return (
-    <div className="flex w-64 flex-col gap-2">
+    <div className="flex w-64 flex-col gap-1">
       <div className="min-h-0 flex-1/2">
         <WorkspaceSidebar />
       </div>

@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { MoreHorizontalIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/renderer/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/renderer/components/ui/dropdown-menu";
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/renderer/components/ui/context-menu";
+import { Item, ItemContent, ItemTitle } from "@/renderer/components/ui/item";
 import { rpc } from "@/renderer/lib/rpc";
 import type { Workspace } from "@/shared/rpc";
 
@@ -26,7 +26,7 @@ export const WorkspaceList = () => {
     <>
       {workspaces ? (
         workspaces.length > 0 ? (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col">
             {workspaces.map((ws) => (
               <WorkspaceRow
                 key={ws.id}
@@ -64,36 +64,28 @@ type WorkspaceRowProps = {
 
 const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
   return (
-    <div className="group/row hover:bg-muted/60 flex items-center gap-2 rounded-md py-1 pr-1 pl-2">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <p className="truncate text-xs leading-snug font-medium">
-          {workspace.name}
-        </p>
-        <p
-          className="text-muted-foreground truncate text-[10px] leading-snug"
-          title={workspace.cwd}
-        >
-          {workspace.cwd}
-        </p>
-      </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Workspace actions"
-            className="text-muted-foreground hover:text-foreground shrink-0 opacity-70 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100"
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem variant="destructive" onSelect={onRequestDelete}>
-            <Trash2Icon />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <ContextMenu>
+      <ContextMenuTrigger>
+        <Item variant="default" size="xs" className="px-2 py-1" asChild>
+          <a href="#">
+            <ItemContent className="min-w-0">
+              <ItemTitle className="runcate leading-snug">
+                {workspace.name}
+              </ItemTitle>
+
+              <ItemContent className="text-muted-foreground truncate text-[10px] leading-snug">
+                {workspace.cwd}
+              </ItemContent>
+            </ItemContent>
+          </a>
+        </Item>
+      </ContextMenuTrigger>
+
+      <ContextMenuContent>
+        <ContextMenuItem variant="destructive" onSelect={onRequestDelete}>
+          <Trash2Icon /> Delete
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 };
