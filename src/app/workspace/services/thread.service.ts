@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { OnEvent } from "@nestjs/event-emitter";
+import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { InjectRepository } from "@nestjs/typeorm";
 import { randomUUID } from "crypto";
 import { Repository } from "typeorm";
@@ -8,6 +8,7 @@ import { ThreadEntity } from "@/app/core/entities/thread.entity";
 import { WorkspaceEntity } from "@/app/core/entities/workspace.entity";
 import { RpcError } from "@/app/rpc";
 import {
+  type ThreadDeletedPayload,
   type WorkspaceDeletedPayload,
   WorkspaceEvents,
 } from "@/app/workspace/events";
@@ -22,6 +23,7 @@ export class ThreadService {
     private readonly threadRepository: Repository<ThreadEntity>,
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   // The `exists`-then-`save` pair is intentionally not wrapped in a
@@ -69,21 +71,47 @@ export class ThreadService {
       throw new RpcError(rpcErrorCodes.notFound, `Thread not found: ${id}`);
     }
     // `lastActivityAt` is intentionally not bumped here — it tracks chat
-    // activity, not metadata edits. See DESIGN.md _Entities_.
+    // activity, not metadata edits.
     thread.name = next;
     return this.threadRepository.save(thread);
   }
 
   async delete(id: string): Promise<{ id: string }> {
-    const result = await this.threadRepository.delete({ id });
-    if (!result.affected) {
+    const exists = await this.threadRepository.exists({ where: { id } });
+    if (!exists) {
       throw new RpcError(rpcErrorCodes.notFound, `Thread not found: ${id}`);
     }
+    // WHY: emit before delete so listener failures (e.g. JSONL unlink)
+    // reject the cascade with the row intact, instead of after with
+    // orphaned files. Same pattern as `WorkspaceService.delete`.
+    const payload: ThreadDeletedPayload = { id };
+    await this.eventEmitter.emitAsync(WorkspaceEvents.threadDeleted, payload);
+    await this.threadRepository.delete({ id });
     return { id };
   }
 
   @OnEvent(WorkspaceEvents.deleted)
   async onWorkspaceDeleted(payload: WorkspaceDeletedPayload): Promise<void> {
+    // WHY: re-emit per-thread so JSONL/attachment listeners (subscribed to
+    // `workspace.thread.deleted`) can clean up without racing the bulk row
+    // delete below. Find ids first, emit per-id, then bulk delete.
+    const threads = await this.threadRepository.find({
+      where: { workspaceId: payload.id },
+      select: ["id"],
+    });
+    // WHY: `allSettled` rather than `all` — a single listener failure on
+    // one thread shouldn't halt the whole cascade and leave other
+    // threads' files orphaned. The single-thread emit-before-delete
+    // guarantee from DECISIONS.md still holds for the per-thread case;
+    // here we trade that guarantee at the cascade level for graceful
+    // partial cleanup. Per-thread errors are logged via the listener.
+    await Promise.allSettled(
+      threads.map((thread) =>
+        this.eventEmitter.emitAsync(WorkspaceEvents.threadDeleted, {
+          id: thread.id,
+        } satisfies ThreadDeletedPayload),
+      ),
+    );
     await this.threadRepository.delete({ workspaceId: payload.id });
   }
 }

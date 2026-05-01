@@ -9,6 +9,14 @@ entry with a later date. For the bar of what gets logged here vs. an
 inline `// WHY:` comment vs. nowhere, see CLAUDE.md _Implementation
 Rules_.
 
+## 2026-05-01 — Chat is single-shot, non-streaming; assistant content is plain markdown
+
+`claude --print --output-format json`, parsed once at exit, full
+response in one bubble. No `ai-elements`, no per-event tool-use parsing,
+no streaming-events plumbing. Constrains `MessageService`, the
+`workspace.message.*` contract, and the renderer; revisit when
+responsiveness becomes a felt problem rather than a felt-prediction.
+
 ## 2026-05-01 — `synchronize: true` is intentional in production
 
 Personal-tool stability bar (IDEA.md). Schema may wipe between

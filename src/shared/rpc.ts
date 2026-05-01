@@ -22,6 +22,19 @@ export const threadSchema = z.object({
 
 export type Thread = z.infer<typeof threadSchema>;
 
+export const messageRoleSchema = z.enum(["user", "assistant"]);
+
+export const messageSchema = z.object({
+  id: z.string(),
+  threadId: z.string(),
+  role: messageRoleSchema,
+  content: z.string(),
+  createdAt: z.date(),
+});
+
+export type Message = z.infer<typeof messageSchema>;
+export type MessageRole = z.infer<typeof messageRoleSchema>;
+
 const workspaceWorkspaceCreate = {
   request: z.object({
     name: z.string(),
@@ -75,6 +88,24 @@ const workspaceThreadDelete = {
   }),
 };
 
+const workspaceMessageSend = {
+  request: z.object({
+    threadId: z.string(),
+    content: z.string().min(1),
+  }),
+  response: z.object({
+    userMessage: messageSchema,
+    assistantMessage: messageSchema,
+  }),
+};
+
+const workspaceMessageList = {
+  request: z.object({
+    threadId: z.string(),
+  }),
+  response: z.array(messageSchema),
+};
+
 export const directoryEntrySchema = z.object({
   name: z.string(),
   absolutePath: z.string(),
@@ -108,6 +139,8 @@ export const rpcContract = {
   "workspace.thread.list": workspaceThreadList,
   "workspace.thread.rename": workspaceThreadRename,
   "workspace.thread.delete": workspaceThreadDelete,
+  "workspace.message.send": workspaceMessageSend,
+  "workspace.message.list": workspaceMessageList,
   "filesystem.directory.list": filesystemDirectoryList,
 } as const;
 
@@ -135,6 +168,7 @@ export const rpcErrorCodes = {
   pathNotAbsolute: "PATH_NOT_ABSOLUTE",
   pathNotFound: "PATH_NOT_FOUND",
   pathNotDirectory: "PATH_NOT_DIRECTORY",
+  claudeCli: "CLAUDE_CLI",
 } as const;
 
 export type RpcErrorCode = (typeof rpcErrorCodes)[keyof typeof rpcErrorCodes];

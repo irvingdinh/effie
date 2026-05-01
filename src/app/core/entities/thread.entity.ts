@@ -32,4 +32,10 @@ export class ThreadEntity {
   @Column()
   @Index()
   lastActivityAt!: Date;
+
+  // WHY: claude assigns a session uuid on the first turn (top-level
+  // `session_id` in the `result` event); we persist it and pass it back via
+  // `--resume` on subsequent turns. Null means "no turn has happened yet".
+  @Column({ type: "text", nullable: true })
+  sessionId!: string | null;
 }
