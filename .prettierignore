@@ -148,3 +148,8 @@ out/
 
 # Lockfiles
 package-lock.json
+
+# Handlebars templates: line breaks are content (each line is a directive
+# the LLM reads), not formatting. Prettier reflows them into paragraphs
+# and rewrites `{{!-- ... --}}` to `{{! ... }}`.
+*.hbs

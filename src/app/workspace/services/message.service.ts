@@ -53,7 +53,7 @@ export class MessageService {
     };
     // WHY: we persist the user line *before* invoking claude. If claude
     // fails, the user's prompt stays on disk so they can see (and retry)
-    // exactly what they sent. Mirrors meloetta's behaviour.
+    // exactly what they sent.
     await this.storage.append(thread.id, userMessage);
 
     const cliResult = await this.cli.run({

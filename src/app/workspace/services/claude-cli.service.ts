@@ -2,9 +2,10 @@ import { Injectable, Logger } from "@nestjs/common";
 import { spawn } from "child_process";
 
 import { RpcError } from "@/app/rpc";
+import chatSystemPromptTemplate from "@/app/workspace/templates/chat-system-prompt.hbs?raw";
 import { rpcErrorCodes } from "@/shared/rpc";
 
-import { EFFIE_MANDATORY_SYSTEM_PROMPT } from "./system-prompt";
+import { TemplateService } from "./template.service";
 
 export interface ClaudeCliRunParams {
   prompt: string;
@@ -50,6 +51,8 @@ const MAX_LOG_OUTPUT_CHARS = 2_000;
 @Injectable()
 export class ClaudeCliService {
   private readonly logger = new Logger(ClaudeCliService.name);
+
+  constructor(private readonly templateService: TemplateService) {}
 
   run(params: ClaudeCliRunParams): Promise<ClaudeCliRunResult> {
     const args = this.buildArgs(params);
@@ -135,7 +138,7 @@ export class ClaudeCliService {
       "--permission-mode",
       DEFAULT_PERMISSION_MODE,
       "--append-system-prompt",
-      EFFIE_MANDATORY_SYSTEM_PROMPT,
+      this.templateService.render(chatSystemPromptTemplate),
     ];
     if (params.sessionId) {
       args.push("--resume", params.sessionId);

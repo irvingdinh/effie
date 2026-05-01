@@ -22,8 +22,11 @@ export class MessageStorageService {
   // (between the user-line append and the assistant-line append). The
   // tombstone is set by `onThreadDeleted` and checked in `writeLine` so
   // the post-delete append no-ops instead of recreating the JSONL file
-  // we just unlinked. UUIDs are never reused, so this set never needs
-  // pruning.
+  // we just unlinked. Capped FIFO: UUIDs are never reused, so evicting an
+  // old tombstone is safe — it only reopens the race for that specific id,
+  // and only if a still-in-flight send for it survived MAX_TOMBSTONES later
+  // deletions. Cap is well above any plausible burst on a personal tool.
+  private static readonly MAX_TOMBSTONES = 256;
   private readonly tombstones = new Set<string>();
 
   constructor(private readonly configService: ConfigService) {}
@@ -74,7 +77,7 @@ export class MessageStorageService {
 
   @OnEvent(WorkspaceEvents.threadDeleted)
   async onThreadDeleted(payload: ThreadDeletedPayload): Promise<void> {
-    this.tombstones.add(payload.id);
+    this.addTombstone(payload.id);
     const path = this.jsonlPath(payload.id);
     try {
       await unlink(path);
@@ -87,6 +90,15 @@ export class MessageStorageService {
       }
     }
     this.writeQueues.delete(payload.id);
+  }
+
+  private addTombstone(id: string): void {
+    this.tombstones.add(id);
+    if (this.tombstones.size > MessageStorageService.MAX_TOMBSTONES) {
+      // Set iterates in insertion order; the first value is the oldest.
+      const oldest = this.tombstones.values().next().value;
+      if (oldest !== undefined) this.tombstones.delete(oldest);
+    }
   }
 
   private async writeLine(threadId: string, message: Message): Promise<void> {
