@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
 import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
@@ -63,13 +64,24 @@ type WorkspaceRowProps = {
 };
 
 const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
+  const params = useParams({ strict: false });
+  const isActive = params.workspaceId === workspace.id;
+
   return (
     <ContextMenu>
       <ContextMenuTrigger>
-        <Item variant="default" size="xs" className="px-2 py-1" asChild>
-          <a href="#">
+        <Item
+          variant={isActive ? "outline" : "default"}
+          size="xs"
+          className="px-2 py-1"
+          asChild
+        >
+          <Link
+            to="/workspaces/$workspaceId"
+            params={{ workspaceId: workspace.id }}
+          >
             <ItemContent className="min-w-0">
-              <ItemTitle className="runcate leading-snug">
+              <ItemTitle className="truncate leading-snug">
                 {workspace.name}
               </ItemTitle>
 
@@ -77,7 +89,7 @@ const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
                 {workspace.cwd}
               </ItemContent>
             </ItemContent>
-          </a>
+          </Link>
         </Item>
       </ContextMenuTrigger>
 

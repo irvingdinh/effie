@@ -142,6 +142,58 @@ When wired:
 - The aside will render all four views and toggle visibility based on
   the active tab — _not_ unmount the inactive ones.
 
+## Routing
+
+URL state is the source of truth for "which workspace and thread is
+active." The router is TanStack Router with `createHashHistory()` (so
+the production build's `file://` URLs survive Electron's loader). Three
+routes today:
+
+```
+/                                              landing — WelcomePage
+                                               ("no workspace selected")
+/workspaces/$workspaceId                       workspace selected; <main>
+                                               renders WorkspacePage
+                                               ("Pick a thread or create
+                                               a new one")
+/workspaces/$workspaceId/threads/$threadId     thread selected; <main>
+                                               renders ThreadPage (a
+                                               "Chat coming soon"
+                                               placeholder; chat slice
+                                               replaces this component)
+```
+
+Locked decisions:
+
+- _Selection lives in the URL_, not in a client store. Refresh / back /
+  forward / future deep-links all work for free; the active-row
+  highlight in either sidebar list is just
+  `useParams({ strict: false }).<paramName> === row.id`. No parallel
+  zustand / context atom for "active workspace" — that would just have
+  to stay in sync with the URL.
+- _Hierarchy reflects the data hierarchy_ — the URL reads as a path
+  through the model (`workspace → thread`), matching how Linear /
+  Slack / Notion / Cursor do it.
+- _Workspace `<Outlet />` is transparent_ — the workspace route's
+  component is just `<Outlet />`, with a `workspaceIndexRoute` (`/`
+  child) holding the empty-thread state. This is the canonical
+  TanStack pattern for "show a default panel when no child is
+  selected."
+- _No auto-pick of most-recent thread on workspace click_ — the user
+  lands on the workspace's empty-thread state. Rationale: avoids
+  surprising re-routes on switch, keeps the empty state visible. Easy
+  to flip later if it bites.
+- _On thread create_, the renderer navigates to the new thread's URL
+  so the row highlights and the route matches its place in the data
+  model. On thread delete, if the deleted thread was the active route,
+  the renderer falls back to `/workspaces/$workspaceId` rather than
+  leaving a dead URL.
+
+Restoring the last-active workspace across reboots is _not_ in scope
+yet; if needed it lands as a one-line DB-backed setting (read at boot,
+written by the layout's effect). Until then `/` is the cold-launch
+landing.
+
 ## Workspace-Scoped State
 
 A core requirement (`IDEA.md` _Workspace Tools / Workspace-Scoped
@@ -206,11 +258,21 @@ src/app/
                                       editor, git viewer, etc.)
     filesystem.module.ts
     rpc/directory.rpc.ts                @RpcHandler("filesystem.directory.list")
-  workspace/                          Feature module — workspace CRUD
+  workspace/                          Feature module — workspace CRUD +
+                                      thread CRUD (threads are an inner
+                                      resource of the workspace bounded
+                                      context, co-located rather than
+                                      promoted to a sibling module).
     workspace.module.ts                 imports: [CoreModule, typeormForFeature]
-    services/                           providers (workspace.service.ts, ...)
+    events.ts                           Cross-module workspace lifecycle
+                                        events (typed const + payload).
+    services/                           providers
+      workspace.service.ts                CRUD + emits workspace.deleted
+      thread.service.ts                   CRUD + @OnEvent listener
+                                          (workspace.deleted → cascade)
     rpc/                                RPC controllers (transport-only)
       workspace.rpc.ts                    @RpcHandler("workspace.workspace.*")
+      thread.rpc.ts                       @RpcHandler("workspace.thread.*")
 ```
 
 Conventions:
@@ -255,6 +317,7 @@ Three segments: `<module>.<object>.<action>`.
 Currently registered:
 
 - `workspace.workspace.create | list | delete`
+- `workspace.thread.create | list | rename | delete`
 - `filesystem.directory.list`
 
 ### IPC
@@ -366,7 +429,8 @@ Why hybrid (not pure files, not pure SQLite):
 
 ### Entities (current, will grow)
 
-Currently one entity: `WorkspaceEntity` (`src/app/core/entities/workspace.entity.ts`).
+Two entities today: `WorkspaceEntity` and `ThreadEntity`, both under
+`src/app/core/entities/`.
 
 ```ts
 @Entity({ name: "workspaces" })
@@ -375,6 +439,16 @@ export class WorkspaceEntity {
   @Column() @Index() name!: string;
   @Column() @Index() cwd!: string; // intentionally non-unique (N:1)
 }
+
+@Entity({ name: "threads" })
+export class ThreadEntity {
+  @PrimaryColumn() id!: string; // app-generated UUID v4
+  @Column() @Index() workspaceId!: string; // plain column, no relation
+  @Column() name!: string; // "Untitled" until first prompt
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+  @Column() @Index() lastActivityAt!: Date; // service-set at create
+}
 ```
 
 Decisions baked into this:
@@ -382,22 +456,65 @@ Decisions baked into this:
 - _App-generated id_, not autoincrement — opaque, stable across folder
   remaps, no sequence-leak. Generated in service code with
   `crypto.randomUUID()` before insert.
-- _Non-unique `cwd`_ — explicitly N:1 (many workspaces → same folder)
-  per `IDEA.md` _Core Model_. Indexed for "list workspaces by folder"
-  queries.
+- _Non-unique `cwd`_ on `WorkspaceEntity` — explicitly N:1 (many
+  workspaces → same folder) per `IDEA.md` _Core Model_. Indexed for
+  "list workspaces by folder" queries.
+- _Plain `workspaceId` column on `ThreadEntity`, no `@ManyToOne`
+  relation_ — the cascade on workspace delete is owned by the service
+  layer (event-driven; see _Cross-module events_ below) rather than the
+  DB. Keeping it a plain column avoids tangling row cleanup with the
+  file cleanup that lands later (JSONL, attachments, claude-session
+  pointer).
+- _`lastActivityAt`_ drives the threads list's recency sort
+  (`ORDER BY lastActivityAt DESC, id ASC`). Set to `now` at create-time
+  in the service; the chat layer will bump it on every new message so
+  active threads pop to the top of the sidebar.
+- _`createdAt` / `updatedAt`_ via `@CreateDateColumn` /
+  `@UpdateDateColumn` — auto-populated, no service code. Available now
+  for "modified ago" affordances when the chat lands.
 
 Pending (TBD, will land as features need them):
 
-- Per-workspace defaults columns: `defaultModel`, `defaultThinkingBudget`,
-  `defaultPermissionMode`, `appendedSystemPrompt`.
-- `archived: boolean` and `position: number` (or fractional `displayOrder`)
-  for sidebar ordering.
-- `createdAt` / `updatedAt` timestamp columns.
-- A `ThreadEntity` with FK to `workspaces.id`, holding thread-level
-  metadata (name, archive flag, per-thread overrides, claude session id
-  pointer, JSONL filename).
+- Per-workspace defaults columns on `WorkspaceEntity`: `defaultModel`,
+  `defaultThinkingBudget`, `defaultPermissionMode`,
+  `appendedSystemPrompt`.
+- Per-thread override columns on `ThreadEntity` (same four fields, all
+  nullable = inherit from workspace).
+- `archived: boolean` and `position: number` (or fractional
+  `displayOrder`) on both entities for sidebar ordering / archive
+  sections.
+- `createdAt` / `updatedAt` on `WorkspaceEntity` (parity with
+  `ThreadEntity`).
+- `claudeSessionId: string | null` and `jsonlPath: string` on
+  `ThreadEntity` once chat lands.
 - A `SettingsEntity` (or a key/value table) for global settings (CLI
   path, env vars, theme).
+
+### Cross-module events
+
+`@nestjs/event-emitter` is the published cross-module pub/sub lane. The
+first contract:
+
+- _Source_: `src/app/workspace/events.ts` exports
+  `WorkspaceEvents = { deleted: "workspace.deleted" } as const` and
+  `interface WorkspaceDeletedPayload { id: string }`. Magic-string
+  emitters are not allowed; use the typed const.
+- _Emitter_: `WorkspaceService.delete(id)` emits the event _before_ it
+  deletes the workspace row, via `eventEmitter.emitAsync(...)`. Order
+  matters: a listener failure rejects `emitAsync` and the workspace
+  row stays put — instead of being deleted with orphaned thread rows
+  pointing at it.
+- _Listener_: `ThreadService.@OnEvent(WorkspaceEvents.deleted)` runs
+  `threadRepository.delete({ workspaceId })`. Future cleanup hooks
+  (JSONL writer, attachment dirs, claude-session pointer) attach to
+  the same event from wherever they end up living, without re-touching
+  workspace code.
+
+Even though emitter and listener are co-located today (both inside
+`WorkspaceModule`), the event lane is the right shape for what the
+codebase wants to be six months from now — when JSONL files and
+attachments live in their own modules and need to hook the same
+deletion.
 
 ### Schema evolution: `synchronize: true` is intentional
 
@@ -449,30 +566,71 @@ of record. See _Backend / Persistence_ above for the rationale.)
   (`~/.claude/projects/<hash>/…`). Effie's `threads` row keeps a pointer
   (session id); it does not own or duplicate Claude's session files.
 
-## Workspace Sidebar (current)
+## Sidebar Lists
 
-The top half of `AppSidebar` is a list of workspaces, sorted alphabetically
-by name (server-side: `ORDER BY name ASC, id ASC`). Empty state shows a
-muted "No workspaces yet. Click + to create one." Loading state shows a
-skeleton row.
+The two lists in `AppSidebar` (workspaces on top, threads on bottom)
+share the same UX shape; the differences below are only where the
+product semantics diverge.
+
+### Shared conventions
+
+- _Per-row actions_ live exclusively in a right-click `ContextMenu` on
+  the row. No hover-revealed kebab; no card-level overflow menu. The
+  earlier kebab placeholder was retired once the threads card shipped —
+  one pattern across both lists.
+- _Active-row visual_: the row's `Item` is rendered with
+  `variant="outline"` when the URL points at it, `"default"`
+  otherwise. Membership is derived from `useParams({ strict: false })`
+  — no separate "active" state. The outline (over the more typical
+  muted-fill treatment) is intentional: on low-quality monitors the
+  `bg-muted/50` fill is hard to distinguish from the default row
+  background, while a border survives.
+- _No optimistic updates_, no loading skeletons (per `CLAUDE.md` —
+  in-process SQLite is fast enough that any pre-data render is just a
+  single-frame flash with no signal).
+- _Cache invalidation, not patching_: mutations `invalidateQueries` and
+  let TanStack Query refetch.
+
+### Workspace Sidebar
+
+Top half. Sorted alphabetically by name (`ORDER BY name ASC, id ASC`).
+Empty state: "No workspaces yet. Click + to create one."
 
 - _Add_ — `+` button in the card header opens the _Add Workspace_
-  dialog. No dropdown menu wrapping the action; one direct click.
-- _Delete_ — per-row hover-revealed `MoreHorizontal` dropdown contains a
-  single destructive _Delete_ item that opens an `AlertDialog` confirm.
-  The dropdown trigger is `opacity-0 group-hover:opacity-100`, so it's
-  unobtrusive at rest.
-- _No archive_ in this iteration. (IDEA.md mentions archiving; deferred
-  until threads land and the sidebar gets two list sections.)
-- _No selection / "active" workspace_ yet. Selection becomes meaningful
-  once threads exist; until then the sidebar is purely a CRUD view.
+  dialog (one direct click; no menu wrapping it).
+- _Delete_ — right-click → _Delete_ → `AlertDialog` confirm.
+- _No archive_ this iteration (deferred until the sidebar gains two
+  list sections).
+- _Active state_ — derived from the `/workspaces/$workspaceId` route
+  param. Each row is a TanStack Router `<Link>`.
+- TanStack Query key: `["workspaces"]`. Mutations:
+  `workspace.workspace.{create,delete}` invalidate it on success.
 
-State:
+### Thread Sidebar
 
-- TanStack Query (`["workspaces"]`) caches the list. Successful
-  `workspaces.create` and `workspaces.delete` mutations
-  `invalidateQueries(["workspaces"])` to refetch.
-- _No optimistic updates._ In-process SQLite is fast enough.
+Bottom half. Workspace-scoped (queries are keyed
+`["threads", workspaceId]`). Sorted by recency:
+`ORDER BY lastActivityAt DESC, id ASC`.
+
+- _Add_ — `+` button in the card header runs the create mutation
+  directly. _No dialog._ The new thread is created with the placeholder
+  name `"Untitled"` (assigned by the backend), and the renderer
+  navigates to `/workspaces/$workspaceId/threads/$threadId` so the row
+  is selected and visible. The button is `disabled` when no workspace
+  is selected.
+- _Rename_ — right-click → _Rename_ → `Dialog` with a single name
+  field, pre-filled with the current name, validated as non-empty +
+  max 127 chars.
+- _Delete_ — right-click → _Delete_ → `AlertDialog` confirm. If the
+  deleted thread was the active route, the renderer navigates back to
+  `/workspaces/$workspaceId` so we don't leave a dead URL.
+- _Active state_ — derived from the `threadId` route param.
+- _Empty states_:
+  - No workspace selected: "Select a workspace to view threads."
+  - Workspace selected, no threads: "No threads yet. Click + to create
+    one."
+- TanStack Query key: `["threads", workspaceId]`. Mutations:
+  `workspace.thread.{create,rename,delete}` invalidate it on success.
 
 ### Add-Workspace Dialog: name auto-fill
 

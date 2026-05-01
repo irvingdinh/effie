@@ -8,7 +8,9 @@ import {
 } from "@tanstack/react-router";
 
 import { AppLayout } from "./components/layout/app-layout";
+import { ThreadPage } from "./pages/thread-page";
 import { WelcomePage } from "./pages/welcome-page";
+import { WorkspacePage } from "./pages/workspace-page";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
@@ -24,7 +26,28 @@ const indexRoute = createRoute({
   component: WelcomePage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute]);
+const workspaceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workspaces/$workspaceId",
+  component: () => <Outlet />,
+});
+
+const workspaceIndexRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/",
+  component: WorkspacePage,
+});
+
+const threadRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/threads/$threadId",
+  component: ThreadPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  workspaceRoute.addChildren([workspaceIndexRoute, threadRoute]),
+]);
 
 export const queryClient = new QueryClient();
 

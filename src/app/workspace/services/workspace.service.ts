@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { InjectRepository } from "@nestjs/typeorm";
 import { randomUUID } from "crypto";
 import { statSync } from "fs";
@@ -7,6 +8,10 @@ import { Repository } from "typeorm";
 
 import { WorkspaceEntity } from "@/app/core/entities/workspace.entity";
 import { RpcError } from "@/app/rpc";
+import {
+  type WorkspaceDeletedPayload,
+  WorkspaceEvents,
+} from "@/app/workspace/events";
 import { rpcErrorCodes, WORKSPACE_NAME_MAX_LENGTH } from "@/shared/rpc";
 
 @Injectable()
@@ -14,6 +19,7 @@ export class WorkspaceService {
   constructor(
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(input: { name: string; cwd: string }): Promise<WorkspaceEntity> {
@@ -44,7 +50,10 @@ export class WorkspaceService {
 
     const trimmed = input.name.trim();
     if (trimmed.length === 0) {
-      throw new RpcError(rpcErrorCodes.internal, "Workspace name is required.");
+      throw new RpcError(
+        rpcErrorCodes.validation,
+        "Workspace name is required.",
+      );
     }
     const name = trimmed.slice(0, WORKSPACE_NAME_MAX_LENGTH);
 
@@ -63,10 +72,17 @@ export class WorkspaceService {
   }
 
   async delete(id: string): Promise<{ id: string }> {
-    const result = await this.workspaceRepository.delete({ id });
-    if (!result.affected) {
+    const exists = await this.workspaceRepository.exists({ where: { id } });
+    if (!exists) {
       throw new RpcError(rpcErrorCodes.notFound, `Workspace not found: ${id}`);
     }
+
+    // Emit-first, delete-after: a listener failure aborts the cascade with
+    // both rows still intact instead of leaving orphaned thread rows behind.
+    const payload: WorkspaceDeletedPayload = { id };
+    await this.eventEmitter.emitAsync(WorkspaceEvents.deleted, payload);
+
+    await this.workspaceRepository.delete({ id });
     return { id };
   }
 }

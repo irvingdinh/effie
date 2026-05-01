@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const WORKSPACE_NAME_MAX_LENGTH = 127;
+export const THREAD_NAME_MAX_LENGTH = 127;
 
 export const workspaceSchema = z.object({
   id: z.string(),
@@ -9,6 +10,17 @@ export const workspaceSchema = z.object({
 });
 
 export type Workspace = z.infer<typeof workspaceSchema>;
+
+export const threadSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  name: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  lastActivityAt: z.date(),
+});
+
+export type Thread = z.infer<typeof threadSchema>;
 
 const workspaceWorkspaceCreate = {
   request: z.object({
@@ -24,6 +36,37 @@ const workspaceWorkspaceList = {
 };
 
 const workspaceWorkspaceDelete = {
+  request: z.object({
+    id: z.string(),
+  }),
+  response: z.object({
+    id: z.string(),
+  }),
+};
+
+const workspaceThreadCreate = {
+  request: z.object({
+    workspaceId: z.string(),
+  }),
+  response: threadSchema,
+};
+
+const workspaceThreadList = {
+  request: z.object({
+    workspaceId: z.string(),
+  }),
+  response: z.array(threadSchema),
+};
+
+const workspaceThreadRename = {
+  request: z.object({
+    id: z.string(),
+    name: z.string(),
+  }),
+  response: threadSchema,
+};
+
+const workspaceThreadDelete = {
   request: z.object({
     id: z.string(),
   }),
@@ -61,6 +104,10 @@ export const rpcContract = {
   "workspace.workspace.create": workspaceWorkspaceCreate,
   "workspace.workspace.list": workspaceWorkspaceList,
   "workspace.workspace.delete": workspaceWorkspaceDelete,
+  "workspace.thread.create": workspaceThreadCreate,
+  "workspace.thread.list": workspaceThreadList,
+  "workspace.thread.rename": workspaceThreadRename,
+  "workspace.thread.delete": workspaceThreadDelete,
   "filesystem.directory.list": filesystemDirectoryList,
 } as const;
 
@@ -84,6 +131,7 @@ export const rpcErrorCodes = {
   unknownMethod: "UNKNOWN_METHOD",
   notFound: "NOT_FOUND",
   internal: "INTERNAL",
+  validation: "VALIDATION",
   pathNotAbsolute: "PATH_NOT_ABSOLUTE",
   pathNotFound: "PATH_NOT_FOUND",
   pathNotDirectory: "PATH_NOT_DIRECTORY",
