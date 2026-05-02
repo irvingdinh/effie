@@ -75,7 +75,10 @@ export class MessageService {
   stop(input: { threadId: string }): { cancelled: boolean } {
     const cancelled = this.turnRegistry.cancel(input.threadId);
     if (cancelled) {
-      this.pushService.send({ type: "turn.cancelled", threadId: input.threadId });
+      this.pushService.send({
+        type: "turn.cancelled",
+        threadId: input.threadId,
+      });
     }
     return { cancelled };
   }
@@ -149,11 +152,8 @@ export class MessageService {
         if (!this.turnRegistry.get(thread.id)) return;
 
         this.turnRegistry.remove(thread.id);
-        const message =
-          error instanceof Error ? error.message : String(error);
-        this.logger.error(
-          `Turn failed for thread ${thread.id}: ${message}`,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Turn failed for thread ${thread.id}: ${message}`);
         this.pushService.send({
           type: "turn.error",
           threadId: thread.id,

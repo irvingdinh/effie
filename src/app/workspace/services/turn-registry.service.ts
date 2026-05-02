@@ -90,9 +90,7 @@ export class TurnRegistryService {
   onThreadDeleted(payload: ThreadDeletedPayload): void {
     if (this.turns.has(payload.id)) {
       this.cancel(payload.id);
-      this.logger.log(
-        `Cancelled active turn for deleted thread ${payload.id}`,
-      );
+      this.logger.log(`Cancelled active turn for deleted thread ${payload.id}`);
     }
   }
 }

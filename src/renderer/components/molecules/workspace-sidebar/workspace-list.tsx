@@ -3,6 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { Pulse } from "@/renderer/components/atoms/pulse";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -84,10 +85,8 @@ const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
           >
             <ItemContent className="min-w-0">
               <ItemTitle className="flex items-center gap-1 truncate leading-snug">
+                {isRunning === true && <Pulse color="yellow" />}
                 {workspace.name}
-                {isRunning ? (
-                  <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
-                ) : null}
               </ItemTitle>
 
               <ItemContent className="text-muted-foreground truncate text-[10px] leading-snug">
