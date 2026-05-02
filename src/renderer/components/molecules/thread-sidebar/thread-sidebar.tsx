@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 
@@ -11,36 +10,20 @@ import {
   CardTitle,
 } from "@/renderer/components/ui/card";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
-import { rpc } from "@/renderer/lib/rpc";
 
 import { ThreadList } from "./thread-list";
 
 export const ThreadSidebar = () => {
   const params = useParams({ strict: false });
   const workspaceId = params.workspaceId;
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  const createMutation = useMutation({
-    mutationFn: (input: { workspaceId: string }) =>
-      rpc("workspace.thread.create", input),
-    onSuccess: async (thread) => {
-      await queryClient.invalidateQueries({
-        queryKey: ["threads", thread.workspaceId],
-      });
-      await navigate({
-        to: "/workspaces/$workspaceId/threads/$threadId",
-        params: {
-          workspaceId: thread.workspaceId,
-          threadId: thread.id,
-        },
-      });
-    },
-  });
-
-  const handleCreate = () => {
+  const handleNew = () => {
     if (!workspaceId) return;
-    createMutation.mutate({ workspaceId });
+    void navigate({
+      to: "/workspaces/$workspaceId",
+      params: { workspaceId },
+    });
   };
 
   return (
@@ -51,8 +34,8 @@ export const ThreadSidebar = () => {
           <Button
             variant="ghost"
             size="icon"
-            onClick={handleCreate}
-            disabled={!workspaceId || createMutation.isPending}
+            onClick={handleNew}
+            disabled={!workspaceId}
             aria-label="New thread"
             title="New thread"
           >

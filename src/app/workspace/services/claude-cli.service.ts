@@ -16,6 +16,13 @@ export interface ClaudeCliStreamParams {
   onContentBlock: (block: ContentBlock) => void;
 }
 
+export interface ClaudeCliGenerateParams {
+  prompt: string;
+  cwd: string;
+  model?: string;
+  effort?: string;
+}
+
 export interface ClaudeCliStreamResult {
   sessionId: string;
   durationMs?: number;
@@ -124,6 +131,68 @@ export class ClaudeCliService {
     });
 
     return { child, done };
+  }
+
+  async generateText(params: ClaudeCliGenerateParams): Promise<string> {
+    const claudePath = this.settingsService.getClaudePath();
+    const extraEnv = this.settingsService.getEnv();
+    const model = params.model ?? "claude-haiku-4-5";
+    const effort = params.effort;
+
+    const args = [
+      "--print",
+      "--output-format",
+      "text",
+      "--model",
+      model,
+      ...(effort ? ["--effort", effort] : []),
+      "--",
+      params.prompt,
+    ];
+
+    return new Promise<string>((resolve, reject) => {
+      const child = spawn(claudePath, args, {
+        cwd: params.cwd,
+        env: { ...process.env, ...extraEnv },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          child.kill("SIGTERM");
+          reject(new Error("claude timed out after 30s"));
+        }
+      }, 30_000);
+
+      child.stdout!.setEncoding("utf8");
+      child.stderr!.setEncoding("utf8");
+      child.stdout!.on("data", (chunk: string) => (stdout += chunk));
+      child.stderr!.on("data", (chunk: string) => (stderr += chunk));
+
+      child.on("error", (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          reject(err);
+        }
+      });
+      child.on("close", (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (code !== 0) {
+          const detail = (stderr.trim() || stdout.trim()).slice(0, 500);
+          reject(new Error(`claude exited ${code}: ${detail}`));
+          return;
+        }
+        resolve(stdout.trim());
+      });
+    });
   }
 
   private processLine(

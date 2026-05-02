@@ -14,8 +14,6 @@ import {
 } from "@/app/workspace/events";
 import { rpcErrorCodes, THREAD_NAME_MAX_LENGTH } from "@/shared/rpc";
 
-const UNTITLED_THREAD_NAME = "Untitled";
-
 @Injectable()
 export class ThreadService {
   constructor(
@@ -26,12 +24,10 @@ export class ThreadService {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  // The `exists`-then-`save` pair is intentionally not wrapped in a
-  // transaction. A concurrent `WorkspaceService.delete` could theoretically
-  // interleave at the await boundary and leave an orphan thread row, but the
-  // worst case is a few invisible bytes (no list query surfaces it) — well
-  // below Effie's personal-tool stability bar (see IDEA.md _Positioning_).
-  async create(input: { workspaceId: string }): Promise<ThreadEntity> {
+  async create(input: {
+    workspaceId: string;
+    name: string;
+  }): Promise<ThreadEntity> {
     const workspaceExists = await this.workspaceRepository.exists({
       where: { id: input.workspaceId },
     });
@@ -46,7 +42,7 @@ export class ThreadService {
     const entity = this.threadRepository.create({
       id: randomUUID(),
       workspaceId: input.workspaceId,
-      name: UNTITLED_THREAD_NAME,
+      name: input.name.trim().slice(0, THREAD_NAME_MAX_LENGTH),
       lastActivityAt: now,
     });
     return this.threadRepository.save(entity);

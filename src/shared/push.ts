@@ -16,4 +16,10 @@ export type PushEvent =
   | { type: "turn.content"; threadId: string; block: ContentBlock }
   | { type: "turn.completed"; threadId: string; result: TurnResult }
   | { type: "turn.error"; threadId: string; error: string }
-  | { type: "turn.cancelled"; threadId: string };
+  | { type: "turn.cancelled"; threadId: string }
+  | {
+      type: "thread.renamed";
+      threadId: string;
+      workspaceId: string;
+      name: string;
+    };

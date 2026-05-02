@@ -9,8 +9,15 @@ import { PushService } from "@/app/core/services/push.service";
 import { RpcError } from "@/app/rpc";
 import { ClaudeCliService } from "@/app/workspace/services/claude-cli.service";
 import { MessageStorageService } from "@/app/workspace/services/message-storage.service";
+import { ThreadService } from "@/app/workspace/services/thread.service";
 import { TurnRegistryService } from "@/app/workspace/services/turn-registry.service";
-import { type Message, rpcErrorCodes } from "@/shared/rpc";
+import threadNamingPromptTemplate from "@/app/workspace/templates/thread-naming-prompt.hbs?raw";
+import {
+  type Message,
+  rpcErrorCodes,
+} from "@/shared/rpc";
+
+import { TemplateService } from "./template.service";
 
 @Injectable()
 export class MessageService {
@@ -25,6 +32,8 @@ export class MessageService {
     private readonly cli: ClaudeCliService,
     private readonly turnRegistry: TurnRegistryService,
     private readonly pushService: PushService,
+    private readonly threadService: ThreadService,
+    private readonly templateService: TemplateService,
   ) {}
 
   async send(input: {
@@ -70,6 +79,40 @@ export class MessageService {
     this.startTurn(thread, workspace, input.content);
 
     return { userMessage };
+  }
+
+  async start(input: {
+    workspaceId: string;
+    content: string;
+  }): Promise<{ thread: ThreadEntity; userMessage: Message }> {
+    const workspace = await this.workspaceRepository.findOne({
+      where: { id: input.workspaceId },
+    });
+    if (!workspace) {
+      throw new RpcError(
+        rpcErrorCodes.notFound,
+        `Workspace not found: ${input.workspaceId}`,
+      );
+    }
+
+    const thread = await this.threadService.create({
+      workspaceId: input.workspaceId,
+      name: input.content,
+    });
+
+    const userMessage: Message = {
+      id: randomUUID(),
+      threadId: thread.id,
+      role: "user",
+      content: input.content,
+      createdAt: new Date(),
+    };
+    await this.storage.append(thread.id, userMessage);
+
+    this.startTurn(thread, workspace, input.content);
+    this.startNaming(thread, workspace, input.content);
+
+    return { thread, userMessage };
   }
 
   stop(input: { threadId: string }): { cancelled: boolean } {
@@ -159,6 +202,38 @@ export class MessageService {
           threadId: thread.id,
           error: message,
         });
+      });
+  }
+
+  private startNaming(
+    thread: ThreadEntity,
+    workspace: WorkspaceEntity,
+    prompt: string,
+  ): void {
+    const namingPrompt = this.templateService.render(
+      threadNamingPromptTemplate,
+      { prompt },
+    );
+
+    this.cli
+      .generateText({ prompt: namingPrompt, cwd: workspace.cwd })
+      .then(async (title) => {
+        if (!title) return;
+        const renamed = await this.threadService.rename(thread.id, title);
+        this.pushService.send({
+          type: "thread.renamed",
+          threadId: renamed.id,
+          workspaceId: workspace.id,
+          name: renamed.name,
+        });
+      })
+      // WHY: benign NOT_FOUND if the thread is deleted while the naming
+      // call is in flight — the truncated-prompt name is gone with the
+      // thread anyway. No guard needed; the warn is informational.
+      .catch((error) => {
+        this.logger.warn(
+          `Naming failed for thread ${thread.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
       });
   }
 }

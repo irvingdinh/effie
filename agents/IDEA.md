@@ -284,24 +284,24 @@ workspace-scoped.
 ## Thread Lifecycle
 
 - _Naming_:
-  - _Pre-prompt placeholder_: a thread that exists before any prompt has
-    been sent is named `Untitled`, set by the backend at create-time so
-    the row always has a label. The two-step flow below overwrites this
-    placeholder the moment the user sends their first prompt.
-  - _Two-step_ (kicks in on the first prompt):
+  - Threads are created atomically with the first message — no
+    pre-prompt placeholder exists. The two-step naming flow runs at
+    thread creation time:
     1. _Initial name_: the first prompt's content, truncated to 127
        characters. Set immediately so the thread always has a label.
     2. _Final name_: while the main agent is responding, Effie kicks off
        a separate one-shot `claude` call (Haiku, `low` thinking budget)
        to summarize the prompt into a short title, then replaces the
-       initial name with the result. This naming side-call does _not_
-       inherit the workspace's MCP servers, sub-agents, or `CLAUDE.md`
-       context.
+       initial name with the result. This naming side-call runs in the
+       workspace's `cwd` (full project context). On failure, the
+       truncated prompt name is kept silently.
 - Threads can be _renamed_, _deleted_, and _archived_. These actions live
   in a _dropdown menu_ on each thread row in the sidebar.
 - _No_ message editing, _no_ branching from a previous message.
 - Entry points to create a new thread: _both_ a button in the thread list
-  and a `Cmd+K` command-palette action.
+  and a `Cmd+K` command-palette action. Both land the user on the
+  workspace's compose view; the thread is persisted only when the first
+  message is sent.
 - _Delete cascade_ (per-thread): same rules as workspace delete — removes
   the Effie thread file and its attachment temp dir; leaves the underlying
   Claude Code session on disk.

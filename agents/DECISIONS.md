@@ -9,6 +9,15 @@ entry with a later date. For the bar of what gets logged here vs. an
 inline `// WHY:` comment vs. nowhere, see CLAUDE.md _Implementation
 Rules_.
 
+## 2026-05-02 — Thread creation merged with first message; auto-naming uses workspace context
+
+Threads no longer exist before the first prompt. `workspace.thread.start`
+atomically creates the thread (named from first 127 chars of prompt),
+persists the user message, and fires the main turn. A background Haiku
+call refines the name using full workspace context (cwd). Reversal of the
+original "no inherit" constraint — context-aware titles are worth the
+extra latency since the call is fully background.
+
 ## 2026-05-02 — Settings stored in `~/.effie/settings.json`, separate from SQLite
 
 Settings (claude CLI path override, env vars) must survive DB wipes

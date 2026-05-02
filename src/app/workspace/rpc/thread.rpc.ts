@@ -12,14 +12,6 @@ export class ThreadRpc {
     private readonly turnRegistry: TurnRegistryService,
   ) {}
 
-  @RpcHandler("workspace.thread.create")
-  async create(
-    payload: RpcRequest<"workspace.thread.create">,
-  ): Promise<RpcResponse<"workspace.thread.create">> {
-    const entity = await this.threadService.create(payload);
-    return this.toDto(entity);
-  }
-
   @RpcHandler("workspace.thread.list")
   async list(
     payload: RpcRequest<"workspace.thread.list">,

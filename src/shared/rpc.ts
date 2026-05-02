@@ -82,11 +82,15 @@ const workspaceWorkspaceDelete = {
   }),
 };
 
-const workspaceThreadCreate = {
+const workspaceThreadStart = {
   request: z.object({
     workspaceId: z.string(),
+    content: z.string().min(1),
   }),
-  response: threadSchema,
+  response: z.object({
+    thread: threadSchema,
+    userMessage: messageSchema,
+  }),
 };
 
 const workspaceThreadList = {
@@ -183,7 +187,7 @@ export const rpcContract = {
   "workspace.workspace.create": workspaceWorkspaceCreate,
   "workspace.workspace.list": workspaceWorkspaceList,
   "workspace.workspace.delete": workspaceWorkspaceDelete,
-  "workspace.thread.create": workspaceThreadCreate,
+  "workspace.thread.start": workspaceThreadStart,
   "workspace.thread.list": workspaceThreadList,
   "workspace.thread.rename": workspaceThreadRename,
   "workspace.thread.delete": workspaceThreadDelete,

@@ -51,6 +51,11 @@ investigating from scratch:
   recreate-on-demand verification script. Whenever an
   `Cannot find module` (or similar packaging error) appears, start
   here.
+- `agents/GUIDE_CLAUDE_CODE.md` — **Claude Code CLI integration**.
+  Covers the flags Effie uses (`--effort` not `--thinking-budget`,
+  output formats, permission modes), invocation patterns (streaming
+  vs one-shot), and common mistakes. Read before adding new CLI
+  spawn calls.
 
 Rules of the road:
 

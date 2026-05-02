@@ -17,5 +17,9 @@ export function initPushChannel(): () => void {
       });
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
     }
+
+    if (event.type === "thread.renamed") {
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    }
   });
 }
