@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { type ChildProcess, spawn } from "child_process";
 
 import { RpcError } from "@/app/rpc";
+import { SettingsService } from "@/app/settings/services";
 import chatSystemPromptTemplate from "@/app/workspace/templates/chat-system-prompt.hbs?raw";
 import type { ContentBlock } from "@/shared/push";
 import { rpcErrorCodes } from "@/shared/rpc";
@@ -29,17 +30,22 @@ const DEFAULT_PERMISSION_MODE = "auto";
 export class ClaudeCliService {
   private readonly logger = new Logger(ClaudeCliService.name);
 
-  constructor(private readonly templateService: TemplateService) {}
+  constructor(
+    private readonly templateService: TemplateService,
+    private readonly settingsService: SettingsService,
+  ) {}
 
   stream(params: ClaudeCliStreamParams): {
     child: ChildProcess;
     done: Promise<ClaudeCliStreamResult>;
   } {
     const args = this.buildArgs(params);
+    const claudePath = this.settingsService.getClaudePath();
+    const extraEnv = this.settingsService.getEnv();
 
-    const child = spawn("claude", args, {
+    const child = spawn(claudePath, args, {
       cwd: params.cwd,
-      env: process.env,
+      env: { ...process.env, ...extraEnv },
       stdio: ["ignore", "pipe", "pipe"],
     });
 

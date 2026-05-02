@@ -9,6 +9,28 @@ entry with a later date. For the bar of what gets logged here vs. an
 inline `// WHY:` comment vs. nowhere, see CLAUDE.md _Implementation
 Rules_.
 
+## 2026-05-02 — Settings stored in `~/.effie/settings.json`, separate from SQLite
+
+Settings (claude CLI path override, env vars) must survive DB wipes
+which IDEA.md explicitly allows on schema changes. A plain JSON file in
+the same data dir is human-editable, trivially parseable, and decoupled
+from TypeORM's `synchronize: true` lifecycle.
+
+## 2026-05-02 — Aside tabs use Zustand state + CSS show/hide, not URL or unmount
+
+IDEA.md requires tab content to survive switches (terminal sessions,
+editor buffers). URL would couple aside state to routing (already
+reserved for workspace/thread). Conditional mount/unmount would destroy
+state. A Zustand atom with `display:none`/`display:contents` satisfies
+both constraints with minimal code.
+
+## 2026-05-02 — Settings forms use explicit save, not auto-save
+
+A half-typed path (`/usr/lo`) or incomplete env key would break health
+check or CLI invocation if persisted on every keystroke. Explicit save
+gives the user control over when a potentially-breaking change takes
+effect. Matches Postman/Docker Desktop pattern for configuration edits.
+
 ## 2026-05-02 — Chat is streaming; assistant content is structured ContentBlock[]
 
 Reversal of 2026-05-01 single-shot decision. `claude --print

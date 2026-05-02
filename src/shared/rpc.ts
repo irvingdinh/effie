@@ -3,6 +3,30 @@ import { z } from "zod";
 export const WORKSPACE_NAME_MAX_LENGTH = 127;
 export const THREAD_NAME_MAX_LENGTH = 127;
 
+export const settingsSchema = z.object({
+  claude: z
+    .object({
+      path: z.string().optional(),
+    })
+    .default({}),
+  env: z.record(z.string(), z.string()).default({}),
+});
+
+export type Settings = z.infer<typeof settingsSchema>;
+
+export const healthCheckResponseSchema = z.object({
+  claudePath: z.string(),
+  version: z.string().nullable(),
+  auth: z
+    .object({
+      loggedIn: z.boolean(),
+      authMethod: z.string(),
+      apiProvider: z.string(),
+    })
+    .nullable(),
+  error: z.string().nullable(),
+});
+
 export const workspaceSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -124,6 +148,21 @@ export const directoryEntrySchema = z.object({
 
 export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 
+const settingsSettingsGet = {
+  request: z.object({}),
+  response: settingsSchema,
+};
+
+const settingsSettingsUpdate = {
+  request: settingsSchema,
+  response: settingsSchema,
+};
+
+const settingsHealthCheck = {
+  request: z.object({}),
+  response: healthCheckResponseSchema,
+};
+
 const filesystemDirectoryList = {
   // `path` is optional; when omitted, the backend lists the user's
   // home directory and returns the resolved path in the response.
@@ -151,6 +190,9 @@ export const rpcContract = {
   "workspace.message.send": workspaceMessageSend,
   "workspace.message.list": workspaceMessageList,
   "workspace.message.stop": workspaceMessageStop,
+  "settings.settings.get": settingsSettingsGet,
+  "settings.settings.update": settingsSettingsUpdate,
+  "settings.health.check": settingsHealthCheck,
   "filesystem.directory.list": filesystemDirectoryList,
 } as const;
 
