@@ -1,52 +1,29 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { spawn } from "child_process";
+import { type ChildProcess, spawn } from "child_process";
 
 import { RpcError } from "@/app/rpc";
 import chatSystemPromptTemplate from "@/app/workspace/templates/chat-system-prompt.hbs?raw";
+import type { ContentBlock } from "@/shared/push";
 import { rpcErrorCodes } from "@/shared/rpc";
 
 import { TemplateService } from "./template.service";
 
-export interface ClaudeCliRunParams {
+export interface ClaudeCliStreamParams {
   prompt: string;
   cwd: string;
   sessionId?: string | null;
+  onContentBlock: (block: ContentBlock) => void;
 }
 
-export interface ClaudeCliRunResult {
-  assistantText: string;
+export interface ClaudeCliStreamResult {
   sessionId: string;
-}
-
-interface ClaudeResultEvent {
-  type: "result";
-  subtype?: string;
-  is_error?: boolean;
-  result?: string;
-  session_id?: string;
+  durationMs?: number;
+  totalCostUsd?: number;
 }
 
 // WHY: matches IDEA.md defaults until per-thread settings overrides land.
-// `auto` is the safer of the two non-prompting permission modes (IDEA.md
-// "Permission Modes"); both modes never gate the stream, but `auto` lets
-// claude refuse genuinely-dangerous actions instead of running everything.
 const DEFAULT_MODEL = "opus[1m]";
 const DEFAULT_PERMISSION_MODE = "auto";
-
-const MAX_LOG_OUTPUT_CHARS = 2_000;
-
-// WHY: deferred to the streaming refactor (see IDEA.md _Streaming output_):
-// non-streaming `--output-format json` returns the entire turn — including
-// every assistant snapshot and tool call — buffered in memory before the
-// `result` event arrives. A long, tool-heavy turn could plausibly hit
-// tens of MB. The personal-tool stability bar tolerates this; the right
-// fix is incremental parsing, which only makes sense once we move to
-// `--output-format stream-json` to support live UI updates.
-//
-// WHY (no timeout / no cancellation): IDEA.md _Runtime Behavior_ "Stop /
-// cancel" describes a future kill-the-process feature. Until that ships,
-// a hung claude turn locks the thread until app restart. Acceptable for
-// MVP per the user's "no fancy features yet" constraint.
 
 @Injectable()
 export class ClaudeCliService {
@@ -54,27 +31,41 @@ export class ClaudeCliService {
 
   constructor(private readonly templateService: TemplateService) {}
 
-  run(params: ClaudeCliRunParams): Promise<ClaudeCliRunResult> {
+  stream(params: ClaudeCliStreamParams): {
+    child: ChildProcess;
+    done: Promise<ClaudeCliStreamResult>;
+  } {
     const args = this.buildArgs(params);
 
-    return new Promise<ClaudeCliRunResult>((resolve, reject) => {
-      const child = spawn("claude", args, {
-        cwd: params.cwd,
-        env: process.env,
-        // WHY: stdin is intentionally ignored — the prompt is a positional
-        // arg, not piped, and claude --print closes promptly without it.
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+    const child = spawn("claude", args, {
+      cwd: params.cwd,
+      env: process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
-      let stdoutBuf = "";
+    const done = new Promise<ClaudeCliStreamResult>((resolve, reject) => {
+      let buffer = "";
       let stderrBuf = "";
+      let result: ClaudeCliStreamResult | null = null;
 
-      child.stdout.setEncoding("utf8");
-      child.stderr.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
-        stdoutBuf += chunk;
+      child.stdout!.setEncoding("utf8");
+      child.stderr!.setEncoding("utf8");
+
+      child.stdout!.on("data", (chunk: string) => {
+        buffer += chunk;
+        const lines = buffer.split("\n");
+        // WHY: last element is either empty (line ended with \n) or an
+        // incomplete line that needs more data — keep it in the buffer.
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          this.processLine(line, params.onContentBlock, (r) => {
+            result = r;
+          });
+        }
       });
-      child.stderr.on("data", (chunk: string) => {
+
+      child.stderr!.on("data", (chunk: string) => {
         stderrBuf += chunk;
       });
 
@@ -88,51 +79,114 @@ export class ClaudeCliService {
       });
 
       child.on("close", (code) => {
+        // WHY: process any remaining buffered content (last line without
+        // trailing newline).
+        if (buffer.trim()) {
+          this.processLine(buffer, params.onContentBlock, (r) => {
+            result = r;
+          });
+        }
+
         if (code !== 0) {
-          const tail = stderrBuf.trim() || stdoutBuf.trim() || "(no output)";
+          const tail =
+            stderrBuf.trim() || "(no stderr output — check claude logs)";
           reject(
             new RpcError(
               rpcErrorCodes.claudeCli,
-              `claude exited ${code}: ${truncate(tail, MAX_LOG_OUTPUT_CHARS)}`,
+              `claude exited ${code}: ${tail.slice(0, 2000)}`,
             ),
           );
           return;
         }
 
-        // WHY: on a successful turn we discard stdout's transcript but
-        // surface stderr as a warning — claude uses stderr for things
-        // like deprecation notices and MCP-config issues that the user
-        // may want to see in the dev-tools console.
         if (stderrBuf.trim().length > 0) {
           this.logger.warn(`claude stderr (exit 0): ${stderrBuf.trim()}`);
         }
 
-        try {
-          resolve(this.parseOutput(stdoutBuf));
-        } catch (error) {
-          if (error instanceof RpcError) {
-            reject(error);
-            return;
-          }
-          this.logger.error(
-            `Unexpected error parsing claude output: ${String(error)}`,
-          );
+        if (!result) {
           reject(
             new RpcError(
               rpcErrorCodes.claudeCli,
-              error instanceof Error ? error.message : "Unknown parse error",
+              "claude stream did not emit a result event.",
             ),
           );
+          return;
         }
+
+        resolve(result);
       });
     });
+
+    return { child, done };
   }
 
-  private buildArgs(params: ClaudeCliRunParams): string[] {
+  private processLine(
+    line: string,
+    onContentBlock: (block: ContentBlock) => void,
+    onResult: (result: ClaudeCliStreamResult) => void,
+  ): void {
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      this.logger.warn(`Skipping malformed NDJSON line: ${line.slice(0, 200)}`);
+      return;
+    }
+
+    if (event.type === "assistant") {
+      const message = event.message as { content?: unknown[] } | undefined;
+      if (message?.content && Array.isArray(message.content)) {
+        for (const block of message.content) {
+          const b = block as Record<string, unknown>;
+          if (b.type === "text" && typeof b.text === "string") {
+            onContentBlock({ type: "text", text: b.text });
+          } else if (
+            b.type === "tool_use" &&
+            typeof b.id === "string" &&
+            typeof b.name === "string"
+          ) {
+            onContentBlock({
+              type: "tool_use",
+              id: b.id,
+              name: b.name,
+              input: b.input,
+            });
+          }
+        }
+      }
+    } else if (event.type === "user") {
+      const message = event.message as { content?: unknown[] } | undefined;
+      if (message?.content && Array.isArray(message.content)) {
+        for (const block of message.content) {
+          const b = block as Record<string, unknown>;
+          if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
+            onContentBlock({
+              type: "tool_result",
+              tool_use_id: b.tool_use_id,
+              content: b.content,
+            });
+          }
+        }
+      }
+    } else if (event.type === "result") {
+      // WHY: not checking event.is_error here — when Claude's API errors
+      // mid-turn, the partial content blocks have already been streamed
+      // and delivered to the renderer. Surfacing a separate error state
+      // would discard that partial output. Revisit if users report silent
+      // failures on is_error results.
+      onResult({
+        sessionId: event.session_id as string,
+        durationMs: event.duration_ms as number | undefined,
+        totalCostUsd: event.total_cost_usd as number | undefined,
+      });
+    }
+  }
+
+  private buildArgs(params: ClaudeCliStreamParams): string[] {
     const args: string[] = [
       "--print",
       "--output-format",
-      "json",
+      "stream-json",
       "--model",
       DEFAULT_MODEL,
       "--permission-mode",
@@ -146,83 +200,4 @@ export class ClaudeCliService {
     args.push(params.prompt);
     return args;
   }
-
-  private parseOutput(raw: string): ClaudeCliRunResult {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      this.logger.error(
-        `claude returned malformed JSON: ${truncate(raw, MAX_LOG_OUTPUT_CHARS)}`,
-      );
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        "claude returned malformed JSON output.",
-      );
-    }
-
-    if (!Array.isArray(parsed)) {
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        "claude output was not a JSON array as expected.",
-      );
-    }
-
-    // WHY: `--output-format json` empirically emits a single `result`
-    // event per invocation; `findLast` defends against a future where
-    // multiple appear (e.g. retry-then-success), in which case the
-    // terminal one is what we want.
-    const result = parsed.findLast(
-      (entry): entry is ClaudeResultEvent =>
-        typeof entry === "object" &&
-        entry !== null &&
-        (entry as { type?: string }).type === "result",
-    );
-    if (!result) {
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        "claude output did not include a `result` event.",
-      );
-    }
-
-    if (result.is_error) {
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        result.result || result.subtype || "claude reported an error.",
-      );
-    }
-
-    // WHY: empty assistant text is allowed — a tool-only turn can
-    // legitimately end with no natural-language summary. The renderer
-    // shows an empty bubble; we don't surface this as an error.
-    //
-    // WHY (loss of intermediate text): `result.result` is only the final
-    // assistant turn; per-tool narration that lived in `assistant`
-    // events is dropped. IDEA.md _Rendering_ promises "tool calls /
-    // results shown inline and collapsible," which requires consuming
-    // the full event array — deferred to the streaming refactor.
-    if (typeof result.result !== "string") {
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        "claude `result` event was missing the assistant text.",
-      );
-    }
-    if (
-      typeof result.session_id !== "string" ||
-      result.session_id.length === 0
-    ) {
-      throw new RpcError(
-        rpcErrorCodes.claudeCli,
-        "claude `result` event was missing `session_id`.",
-      );
-    }
-
-    return {
-      assistantText: result.result,
-      sessionId: result.session_id,
-    };
-  }
 }
-
-const truncate = (s: string, max: number): string =>
-  s.length <= max ? s : `${s.slice(0, max)}…`;

@@ -18,6 +18,7 @@ export const threadSchema = z.object({
   createdAt: z.date(),
   updatedAt: z.date(),
   lastActivityAt: z.date(),
+  status: z.enum(["idle", "in_progress"]).default("idle"),
 });
 
 export type Thread = z.infer<typeof threadSchema>;
@@ -95,7 +96,6 @@ const workspaceMessageSend = {
   }),
   response: z.object({
     userMessage: messageSchema,
-    assistantMessage: messageSchema,
   }),
 };
 
@@ -104,6 +104,15 @@ const workspaceMessageList = {
     threadId: z.string(),
   }),
   response: z.array(messageSchema),
+};
+
+const workspaceMessageStop = {
+  request: z.object({
+    threadId: z.string(),
+  }),
+  response: z.object({
+    cancelled: z.boolean(),
+  }),
 };
 
 export const directoryEntrySchema = z.object({
@@ -141,6 +150,7 @@ export const rpcContract = {
   "workspace.thread.delete": workspaceThreadDelete,
   "workspace.message.send": workspaceMessageSend,
   "workspace.message.list": workspaceMessageList,
+  "workspace.message.stop": workspaceMessageStop,
   "filesystem.directory.list": filesystemDirectoryList,
 } as const;
 
@@ -169,6 +179,7 @@ export const rpcErrorCodes = {
   pathNotFound: "PATH_NOT_FOUND",
   pathNotDirectory: "PATH_NOT_DIRECTORY",
   claudeCli: "CLAUDE_CLI",
+  turnInProgress: "TURN_IN_PROGRESS",
 } as const;
 
 export type RpcErrorCode = (typeof rpcErrorCodes)[keyof typeof rpcErrorCodes];

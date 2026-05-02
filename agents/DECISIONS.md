@@ -9,6 +9,39 @@ entry with a later date. For the bar of what gets logged here vs. an
 inline `// WHY:` comment vs. nowhere, see CLAUDE.md _Implementation
 Rules_.
 
+## 2026-05-02 — Chat is streaming; assistant content is structured ContentBlock[]
+
+Reversal of 2026-05-01 single-shot decision. `claude --print
+--output-format stream-json`, NDJSON parsed incrementally. Assistant
+messages persisted as `JSON.stringify(ContentBlock[])` — text, tool_use,
+and tool_result blocks pass-through from Claude's format. Renderer
+parses on display; legacy plain-string content handled as `[{type:"text"}]`.
+
+## 2026-05-02 — Push channel: single generic IPC channel; preload gains `on`/`off`
+
+One `webContents.send("push", event)` channel for all main→renderer
+push events. Consistent with "preload does not grow per feature" — one
+`on` method serves all future push needs like `invoke` serves all RPCs.
+
+## 2026-05-02 — TurnRegistry is in-memory; running turns do not survive app restart
+
+A killed app means killed claude processes. On restart, the user's
+last message is in JSONL with no response — they can re-send. No
+persistent "in_progress" state to recover from.
+
+## 2026-05-02 — Zustand store is transient; TanStack Query is source of truth for settled data
+
+The turn store holds ephemeral in-flight streaming state (content
+blocks, status). On turn completion, the store clears and TanStack
+Query refetches from JSONL. No optimistic patching of the query cache.
+
+## 2026-05-02 — `workspace.message.send` is non-blocking; results arrive via push
+
+The RPC returns `{userMessage}` immediately after persisting the user
+line. The turn runs in background; status transitions and content
+blocks flow via the push channel. Decouples submission from completion
+so navigation works during active turns.
+
 ## 2026-05-01 — Chat is single-shot, non-streaming; assistant content is plain markdown
 
 `claude --print --output-format json`, parsed once at exit, full

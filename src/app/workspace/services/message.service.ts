@@ -1,17 +1,21 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { randomUUID } from "crypto";
 import { Repository } from "typeorm";
 
 import { ThreadEntity } from "@/app/core/entities/thread.entity";
 import { WorkspaceEntity } from "@/app/core/entities/workspace.entity";
+import { PushService } from "@/app/core/services/push.service";
 import { RpcError } from "@/app/rpc";
 import { ClaudeCliService } from "@/app/workspace/services/claude-cli.service";
 import { MessageStorageService } from "@/app/workspace/services/message-storage.service";
+import { TurnRegistryService } from "@/app/workspace/services/turn-registry.service";
 import { type Message, rpcErrorCodes } from "@/shared/rpc";
 
 @Injectable()
 export class MessageService {
+  private readonly logger = new Logger(MessageService.name);
+
   constructor(
     @InjectRepository(ThreadEntity)
     private readonly threadRepository: Repository<ThreadEntity>,
@@ -19,12 +23,14 @@ export class MessageService {
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
     private readonly storage: MessageStorageService,
     private readonly cli: ClaudeCliService,
+    private readonly turnRegistry: TurnRegistryService,
+    private readonly pushService: PushService,
   ) {}
 
   async send(input: {
     threadId: string;
     content: string;
-  }): Promise<{ userMessage: Message; assistantMessage: Message }> {
+  }): Promise<{ userMessage: Message }> {
     const thread = await this.threadRepository.findOne({
       where: { id: input.threadId },
     });
@@ -34,6 +40,14 @@ export class MessageService {
         `Thread not found: ${input.threadId}`,
       );
     }
+
+    if (this.turnRegistry.status(input.threadId) === "in_progress") {
+      throw new RpcError(
+        rpcErrorCodes.turnInProgress,
+        "A turn is already in progress for this thread.",
+      );
+    }
+
     const workspace = await this.workspaceRepository.findOne({
       where: { id: thread.workspaceId },
     });
@@ -51,44 +65,100 @@ export class MessageService {
       content: input.content,
       createdAt: new Date(),
     };
-    // WHY: we persist the user line *before* invoking claude. If claude
-    // fails, the user's prompt stays on disk so they can see (and retry)
-    // exactly what they sent.
     await this.storage.append(thread.id, userMessage);
 
-    const cliResult = await this.cli.run({
-      prompt: input.content,
-      cwd: workspace.cwd,
-      sessionId: thread.sessionId,
-    });
+    this.startTurn(thread, workspace, input.content);
 
-    const assistantMessage: Message = {
-      id: randomUUID(),
-      threadId: thread.id,
-      role: "assistant",
-      content: cliResult.assistantText,
-      createdAt: new Date(),
-    };
-    await this.storage.append(thread.id, assistantMessage);
+    return { userMessage };
+  }
 
-    // WHY: claude reuses the same session id when --resume is passed, so
-    // writing it on every turn is idempotent — keeps us robust against
-    // the (currently unreachable) case where the id ever changes.
-    //
-    // WHY (split JSONL/DB write): a transient failure here means the
-    // user sees both turns in the renderer (read from JSONL) but the
-    // next prompt is sent without --resume — claude treats it as a new
-    // session. Annoying but recoverable; below the personal-tool
-    // stability bar to add a transactional wrapper.
-    await this.threadRepository.update(
-      { id: thread.id },
-      { sessionId: cliResult.sessionId, lastActivityAt: new Date() },
-    );
-
-    return { userMessage, assistantMessage };
+  stop(input: { threadId: string }): { cancelled: boolean } {
+    const cancelled = this.turnRegistry.cancel(input.threadId);
+    if (cancelled) {
+      this.pushService.send({ type: "turn.cancelled", threadId: input.threadId });
+    }
+    return { cancelled };
   }
 
   list(input: { threadId: string }): Promise<Message[]> {
     return this.storage.readAll(input.threadId);
+  }
+
+  private startTurn(
+    thread: ThreadEntity,
+    workspace: WorkspaceEntity,
+    prompt: string,
+  ): void {
+    const { child, done } = this.cli.stream({
+      prompt,
+      cwd: workspace.cwd,
+      sessionId: thread.sessionId,
+      onContentBlock: (block) => {
+        const turn = this.turnRegistry.get(thread.id);
+        if (turn) turn.contentBlocks.push(block);
+        this.pushService.send({
+          type: "turn.content",
+          threadId: thread.id,
+          block,
+        });
+      },
+    });
+
+    this.turnRegistry.register(thread.id, workspace.id, child);
+    this.pushService.send({
+      type: "turn.started",
+      threadId: thread.id,
+      workspaceId: workspace.id,
+    });
+
+    done
+      .then(async (result) => {
+        // WHY: cancel() removes the turn from the registry before the
+        // process exits. If the entry is already gone, this turn was
+        // cancelled — skip persisting and pushing to avoid ghost messages.
+        const turn = this.turnRegistry.get(thread.id);
+        if (!turn) return;
+
+        const contentBlocks = turn.contentBlocks;
+        this.turnRegistry.remove(thread.id);
+
+        const assistantMessage: Message = {
+          id: randomUUID(),
+          threadId: thread.id,
+          role: "assistant",
+          content: JSON.stringify(contentBlocks),
+          createdAt: new Date(),
+        };
+        await this.storage.append(thread.id, assistantMessage);
+
+        await this.threadRepository.update(
+          { id: thread.id },
+          { sessionId: result.sessionId, lastActivityAt: new Date() },
+        );
+
+        this.pushService.send({
+          type: "turn.completed",
+          threadId: thread.id,
+          result,
+        });
+      })
+      .catch((error) => {
+        // WHY: same guard as .then() — cancel() already removed the
+        // entry and sent turn.cancelled; emitting turn.error here would
+        // double-notify the renderer.
+        if (!this.turnRegistry.get(thread.id)) return;
+
+        this.turnRegistry.remove(thread.id);
+        const message =
+          error instanceof Error ? error.message : String(error);
+        this.logger.error(
+          `Turn failed for thread ${thread.id}: ${message}`,
+        );
+        this.pushService.send({
+          type: "turn.error",
+          threadId: thread.id,
+          error: message,
+        });
+      });
   }
 }

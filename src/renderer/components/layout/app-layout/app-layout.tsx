@@ -10,11 +10,11 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
     <div className="flex h-svh flex-col">
       <AppHeader />
 
-      <div className="flex flex-1 gap-1 px-2">
+      <div className="flex min-h-0 flex-1 gap-1 px-2">
         <AppSidebar />
 
-        <div className="flex flex-1 gap-1">
-          <main className="flex-1/3">{children}</main>
+        <div className="flex min-h-0 flex-1 gap-1">
+          <main className="min-h-0 min-w-0 flex-1/3">{children}</main>
 
           <AppAside />
         </div>

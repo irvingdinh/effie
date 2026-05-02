@@ -11,6 +11,7 @@ import {
 } from "@/renderer/components/ui/context-menu";
 import { Item, ItemContent, ItemTitle } from "@/renderer/components/ui/item";
 import { rpc } from "@/renderer/lib/rpc";
+import { useTurnStore } from "@/renderer/stores/turn-store";
 import type { Workspace } from "@/shared/rpc";
 
 import { DeleteWorkspaceDialog } from "./delete-dialog";
@@ -66,14 +67,15 @@ type WorkspaceRowProps = {
 const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
   const params = useParams({ strict: false });
   const isActive = params.workspaceId === workspace.id;
+  const isRunning = useTurnStore((s) => s.isWorkspaceActive(workspace.id));
 
   return (
     <ContextMenu>
       <ContextMenuTrigger>
         <Item
-          variant={isActive ? "outline" : "default"}
+          variant={isActive ? "muted" : "default"}
           size="xs"
-          className="px-2 py-1"
+          className="px-1.5 py-1"
           asChild
         >
           <Link
@@ -81,8 +83,11 @@ const WorkspaceRow = ({ workspace, onRequestDelete }: WorkspaceRowProps) => {
             params={{ workspaceId: workspace.id }}
           >
             <ItemContent className="min-w-0">
-              <ItemTitle className="truncate leading-snug">
+              <ItemTitle className="flex items-center gap-1 truncate leading-snug">
                 {workspace.name}
+                {isRunning ? (
+                  <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
+                ) : null}
               </ItemTitle>
 
               <ItemContent className="text-muted-foreground truncate text-[10px] leading-snug">

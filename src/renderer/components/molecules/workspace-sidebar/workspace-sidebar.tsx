@@ -34,7 +34,7 @@ export const WorkspaceSidebar = () => {
         </CardAction>
       </CardHeader>
 
-      <CardContent className="min-h-0 flex-1 px-1">
+      <CardContent className="min-h-0 flex-1 px-1.5">
         <ScrollArea className="h-full">
           <WorkspaceList />
         </ScrollArea>

@@ -20,6 +20,7 @@ declare global {
   interface Window {
     api: {
       invoke: (method: string, payload: unknown) => Promise<RpcEnvelope>;
+      on: (callback: (event: unknown) => void) => () => void;
     };
   }
 }

@@ -8,6 +8,8 @@ import { app, BrowserWindow, nativeTheme } from "electron";
 import started from "electron-squirrel-startup";
 
 import { AppModule } from "@/app/app.module";
+import { PushService } from "@/app/core/services/push.service";
+import { TurnRegistryService } from "@/app/workspace/services/turn-registry.service";
 
 // WHY: when Electron is launched from Finder/Dock on macOS, it inherits a
 // minimal PATH that doesn't include common install locations for `claude`
@@ -71,11 +73,19 @@ const createWindow = () => {
       path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
     );
   }
+
+  return mainWindow;
 };
 
 app.on("ready", async () => {
-  createWindow();
-  await NestFactory.createApplicationContext(AppModule);
+  const mainWindow = createWindow();
+  const nestApp = await NestFactory.createApplicationContext(AppModule);
+
+  nestApp.get(PushService).attach(mainWindow.webContents);
+
+  app.on("before-quit", () => {
+    nestApp.get(TurnRegistryService).cancelAll();
+  });
 });
 
 app.on("window-all-closed", () => {

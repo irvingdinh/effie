@@ -6,7 +6,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ThemeProvider } from "./components/theme-provider";
+import { initPushChannel } from "./lib/push";
 import { queryClient, router } from "./router";
+
+const cleanupPush = initPushChannel();
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => cleanupPush());
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

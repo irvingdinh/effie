@@ -12,6 +12,7 @@ import {
 import { Item, ItemContent, ItemTitle } from "@/renderer/components/ui/item";
 import { useNow } from "@/renderer/hooks/use-now";
 import { rpc } from "@/renderer/lib/rpc";
+import { useTurnStore } from "@/renderer/stores/turn-store";
 import type { Thread } from "@/shared/rpc";
 
 import { DeleteThreadDialog } from "./delete-dialog";
@@ -100,14 +101,16 @@ const ThreadRow = ({
 }: ThreadRowProps) => {
   const params = useParams({ strict: false });
   const isActive = params.threadId === thread.id;
+  const isRunning =
+    useTurnStore((s) => s.getStatus(thread.id)) === "in_progress";
 
   return (
     <ContextMenu>
       <ContextMenuTrigger>
         <Item
-          variant={isActive ? "outline" : "default"}
+          variant={isActive ? "muted" : "default"}
           size="xs"
-          className="px-2 py-1"
+          className="px-1.5 py-1"
           asChild
         >
           <Link
@@ -118,8 +121,11 @@ const ThreadRow = ({
             }}
           >
             <ItemContent className="min-w-0">
-              <ItemTitle className="truncate leading-snug">
+              <ItemTitle className="flex items-center gap-1 truncate leading-snug">
                 {thread.name}
+                {isRunning ? (
+                  <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
+                ) : null}
               </ItemTitle>
 
               <ItemContent className="text-muted-foreground truncate text-[10px] leading-snug">

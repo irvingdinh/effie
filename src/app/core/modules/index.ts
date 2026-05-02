@@ -1,4 +1,5 @@
 import { eventEmitterModule } from "@/app/core/modules/event-emitter.module";
+import { PushModule } from "@/app/core/modules/push.module";
 import {
   typeormForFeature,
   typeormForRoot,
@@ -9,6 +10,7 @@ import { configModule } from "./config.module";
 export const modules = [
   configModule,
   eventEmitterModule,
+  PushModule,
   typeormForRoot,
   typeormForFeature,
 ];

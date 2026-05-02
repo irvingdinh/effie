@@ -15,6 +15,13 @@ export class MessageRpc {
     return this.messageService.send(payload);
   }
 
+  @RpcHandler("workspace.message.stop")
+  stop(
+    payload: RpcRequest<"workspace.message.stop">,
+  ): RpcResponse<"workspace.message.stop"> {
+    return this.messageService.stop(payload);
+  }
+
   @RpcHandler("workspace.message.list")
   list(
     payload: RpcRequest<"workspace.message.list">,

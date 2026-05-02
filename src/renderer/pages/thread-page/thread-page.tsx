@@ -1,6 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { AlertCircleIcon, SendHorizonalIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  SendHorizonalIcon,
+  SquareIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -10,7 +16,10 @@ import { Button } from "@/renderer/components/ui/button";
 import { Card } from "@/renderer/components/ui/card";
 import { rpc, RpcError } from "@/renderer/lib/rpc";
 import { cn } from "@/renderer/lib/utils";
+import { useTurnStore } from "@/renderer/stores/turn-store";
+import type { ContentBlock } from "@/shared/push";
 import type { Message } from "@/shared/rpc";
+import { ScrollArea } from "@/renderer/components/ui/scroll-area";
 
 export const ThreadPage = () => {
   const params = useParams({ strict: false });
@@ -24,6 +33,10 @@ export const ThreadPage = () => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  const turnStatus = useTurnStore((s) => s.getStatus(threadId ?? ""));
+  const streamingBlocks = useTurnStore((s) => s.getBlocks(threadId ?? ""));
+  const isInProgress = turnStatus === "in_progress";
+
   const { data: messages } = useQuery({
     queryKey: ["messages", threadId],
     queryFn: () => rpc("workspace.message.list", { threadId: threadId! }),
@@ -35,41 +48,29 @@ export const ThreadPage = () => {
       rpc("workspace.message.send", { threadId: threadId!, content }),
     onSuccess: async () => {
       setDraft("");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["messages", threadId] }),
-        // WHY: `lastActivityAt` on the thread row changes — refresh the
-        // sidebar so the just-active thread floats to the top.
-        queryClient.invalidateQueries({ queryKey: ["threads", workspaceId] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["threads", workspaceId],
+      });
     },
     onError: (err) => {
       setSubmitError(err instanceof RpcError ? err.message : String(err));
-      // WHY: the user line was persisted to JSONL before the CLI call
-      // (see message.service.ts). Refresh so the just-typed prompt
-      // shows up in the conversation alongside the error alert,
-      // instead of vanishing without trace.
       void queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
     },
   });
 
-  // WHY: re-focus when the user opens a new thread, mirroring how the
-  // composer "wants" attention as the primary affordance on this page.
   useEffect(() => {
     textareaRef.current?.focus();
   }, [threadId]);
 
-  // WHY: stick to bottom when the message list grows or while we are
-  // waiting for an assistant turn (so the placeholder is always visible).
-  // MVP behaviour is unconditional jump; promote to a near-bottom
-  // heuristic if it bites users mid-scroll.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto" });
-  }, [messages?.length, mutation.isPending]);
+  }, [messages?.length, streamingBlocks.length, isInProgress]);
 
   if (!threadId) return null;
 
   const trimmed = draft.trim();
-  const canSend = trimmed.length > 0 && !mutation.isPending;
+  const canSend = trimmed.length > 0 && !isInProgress;
 
   const submit = () => {
     if (!canSend) return;
@@ -77,9 +78,11 @@ export const ThreadPage = () => {
     mutation.mutate(trimmed);
   };
 
+  const handleStop = () => {
+    void rpc("workspace.message.stop", { threadId });
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Cmd+Enter (mac) and Ctrl+Enter (others) submit. Plain Enter inserts
-    // a newline — multi-line prompts are common.
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       submit();
@@ -88,17 +91,24 @@ export const ThreadPage = () => {
 
   return (
     <Card className="flex h-full flex-col gap-0 py-0">
-      <div className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        {messages?.length === 0 ? (
-          <EmptyState />
-        ) : (
-          messages?.map((message) => (
-            <MessageBubble key={message.id} message={message} />
-          ))
-        )}
-        {mutation.isPending ? <PendingBubble /> : null}
-        <div ref={bottomRef} />
-      </div>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="space-y-3 px-3 py-3">
+          {messages?.length === 0 && !isInProgress ? (
+            <EmptyState />
+          ) : (
+            messages?.map((message) => (
+              <MessageBubble key={message.id} message={message} />
+            ))
+          )}
+          {isInProgress && streamingBlocks.length > 0 ? (
+            <StreamingBubble blocks={streamingBlocks} />
+          ) : null}
+          {isInProgress && streamingBlocks.length === 0 ? (
+            <PendingBubble />
+          ) : null}
+          <div ref={bottomRef} />
+        </div>
+      </ScrollArea>
 
       <div className="flex flex-col gap-2 border-t px-3 py-2">
         {submitError ? (
@@ -115,10 +125,6 @@ export const ThreadPage = () => {
           }}
           className="flex items-end gap-2"
         >
-          {/* WHY: the textarea stays enabled while a turn is in flight so
-              the user can compose the next prompt while waiting. The Send
-              button (below) is what gates submission — `canSend` is the
-              single chokepoint preventing double-submits. */}
           <textarea
             ref={textareaRef}
             value={draft}
@@ -128,10 +134,28 @@ export const ThreadPage = () => {
             rows={3}
             className="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring flex-1 resize-none rounded-md border px-2 py-1.5 text-xs leading-relaxed shadow-xs focus-visible:ring-1 focus-visible:outline-none"
           />
-          <Button type="submit" size="sm" disabled={!canSend} aria-label="Send">
-            <SendHorizonalIcon />
-            {mutation.isPending ? "Sending…" : "Send"}
-          </Button>
+          {isInProgress ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={handleStop}
+              aria-label="Stop"
+            >
+              <SquareIcon />
+              Stop
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!canSend}
+              aria-label="Send"
+            >
+              <SendHorizonalIcon />
+              Send
+            </Button>
+          )}
         </form>
       </div>
     </Card>
@@ -150,6 +174,91 @@ const PendingBubble = () => (
   </div>
 );
 
+const StreamingBubble = ({ blocks }: { blocks: ContentBlock[] }) => (
+  <div className="flex w-full justify-start">
+    <div className="bg-muted max-w-[85%] rounded-lg px-3 py-2">
+      <div className="space-y-2">
+        {blocks.map((block, i) => (
+          <ContentBlockView key={i} block={block} />
+        ))}
+      </div>
+      <div className="mt-1 h-2 w-2 animate-pulse rounded-full bg-amber-400" />
+    </div>
+  </div>
+);
+
+const ContentBlockView = ({ block }: { block: ContentBlock }) => {
+  if (block.type === "text") {
+    return <MarkdownContent content={block.text} />;
+  }
+  if (block.type === "tool_use") {
+    return <ToolUseBlock name={block.name} input={block.input} />;
+  }
+  if (block.type === "tool_result") {
+    return <ToolResultBlock content={block.content} />;
+  }
+  return null;
+};
+
+const ToolUseBlock = ({ name, input }: { name: string; input: unknown }) => {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="border-muted-foreground/20 rounded border text-[11px]">
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        className="text-muted-foreground flex w-full items-center gap-1 px-2 py-1 text-left"
+      >
+        {expanded ? (
+          <ChevronDownIcon className="h-3 w-3" />
+        ) : (
+          <ChevronRightIcon className="h-3 w-3" />
+        )}
+        <span className="font-medium">{name}</span>
+      </button>
+      {expanded ? (
+        <pre className="overflow-x-auto border-t px-2 py-1 text-[10px]">
+          {JSON.stringify(input, null, 2)}
+        </pre>
+      ) : null}
+    </div>
+  );
+};
+
+const ToolResultBlock = ({ content }: { content: unknown }) => {
+  const [expanded, setExpanded] = useState(false);
+  const text =
+    typeof content === "string" ? content : JSON.stringify(content, null, 2);
+  const truncated = text.length > 200;
+
+  return (
+    <div className="border-muted-foreground/20 rounded border text-[11px]">
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        className="text-muted-foreground flex w-full items-center gap-1 px-2 py-1 text-left"
+      >
+        {expanded ? (
+          <ChevronDownIcon className="h-3 w-3" />
+        ) : (
+          <ChevronRightIcon className="h-3 w-3" />
+        )}
+        <span className="font-medium">Result</span>
+      </button>
+      {expanded ? (
+        <pre className="overflow-x-auto border-t px-2 py-1 text-[10px]">
+          {text}
+        </pre>
+      ) : truncated ? (
+        <pre className="text-muted-foreground overflow-x-auto border-t px-2 py-1 text-[10px]">
+          {text.slice(0, 200)}…
+        </pre>
+      ) : null}
+    </div>
+  );
+};
+
 const MessageBubble = ({ message }: { message: Message }) => {
   const isUser = message.role === "user";
   return (
@@ -162,16 +271,37 @@ const MessageBubble = ({ message }: { message: Message }) => {
           isUser ? "bg-primary text-primary-foreground" : "bg-muted",
         )}
       >
-        <MarkdownContent content={message.content} />
+        {isUser ? (
+          <MarkdownContent content={message.content} />
+        ) : (
+          <AssistantContent content={message.content} />
+        )}
       </div>
     </div>
   );
 };
 
-// WHY: project has no `@tailwindcss/typography` plugin, so `prose` is
-// unavailable. Hand-styling the descendant selectors via arbitrary
-// variants gives readable defaults for the MVP — promote to a real
-// typography plugin if/when chat formatting becomes a felt problem.
+const AssistantContent = ({ content }: { content: string }) => {
+  const blocks = parseAssistantContent(content);
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, i) => (
+        <ContentBlockView key={i} block={block} />
+      ))}
+    </div>
+  );
+};
+
+function parseAssistantContent(content: string): ContentBlock[] {
+  try {
+    const parsed = JSON.parse(content);
+    if (Array.isArray(parsed)) return parsed as ContentBlock[];
+  } catch {
+    // Legacy plain-text format
+  }
+  return [{ type: "text", text: content }];
+}
+
 const markdownStyles = [
   "text-xs leading-relaxed",
   "[&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0",
