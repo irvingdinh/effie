@@ -84,6 +84,10 @@ claude --print --output-format stream-json --model <model>
        [--resume <sessionId>] "<user message>"
 ```
 
+Current defaults (`claude-cli.service.ts`):
+- `DEFAULT_MODEL = "opus[1m]"`
+- `DEFAULT_PERMISSION_MODE = "auto"`
+
 ### One-shot text generation (`ClaudeCliService.generateText()`)
 
 Lightweight: plain text output, no session tracking. Used for background
@@ -93,3 +97,122 @@ is omitted by default (Haiku doesn't support it).
 ```
 claude --print --output-format text --model claude-haiku-4-5 -- "<prompt>"
 ```
+
+Has a **30-second timeout**: if the process hasn't exited by then,
+SIGTERM is sent and the promise rejects. Error messages are truncated
+to 500 chars.
+
+### Health check (`SettingsRpc`)
+
+Used for the welcome aside's health card (not chat):
+
+```
+claude --version          # 5s timeout via execFile
+claude auth status        # 5s timeout, expects JSON on stdout
+```
+
+## Session resumption
+
+Threads track a `sessionId` (nullable column on `ThreadEntity`). Flow:
+
+1. First turn: no `--resume` flag. CLI's `result` event includes
+   `session_id`.
+2. Service persists `sessionId` on the thread row after turn completes.
+3. Subsequent turns: `--resume <sessionId>` is appended to args.
+
+This gives multi-turn memory without client-side message replay.
+If a thread has no sessionId (e.g., first turn failed), the next turn
+starts a fresh session.
+
+## NDJSON streaming details
+
+`child.stdout` emits arbitrary-sized chunks. The parser maintains a
+line buffer:
+
+```
+buffer += chunk
+lines = buffer.split("\n")
+buffer = lines.pop()  // keep incomplete trailing line
+for each complete line → processLine()
+```
+
+On `close`, any remaining buffer content is processed as a final line.
+
+### Content block types extracted
+
+| NDJSON event type | Blocks extracted |
+|-------------------|-----------------|
+| `"assistant"` | `text`, `tool_use` (from `message.content`) |
+| `"user"` | `tool_result` (from `message.content`) |
+| `"result"` | None (captures `session_id`, `duration_ms`, `total_cost_usd`) |
+
+Malformed lines are logged as warnings and skipped.
+
+### Error handling for streaming
+
+- Non-zero exit: rejects with `RpcError(claudeCli, "claude exited
+  <code>: <stderr tail>")`. Stderr truncated to 2000 chars.
+- Spawn failure: rejects with `RpcError(claudeCli, "Failed to spawn
+  claude: <message>")`.
+- Missing result event on exit 0: rejects with `RpcError(claudeCli,
+  "claude stream did not emit a result event.")`.
+
+## Turn lifecycle and cancellation
+
+`TurnRegistryService` tracks in-flight CLI processes in-memory
+(`Map<threadId, RunningTurn>`). Cancellation sequence:
+
+1. `cancel(threadId)` sends **SIGTERM** to the child process.
+2. Sets a **2-second timeout**. If not exited → **SIGKILL**.
+3. Removes turn from registry.
+4. Push channel sends `turn.cancelled` to renderer.
+
+On app quit (`before-quit`), `cancelAll()` sends SIGTERM to every
+active turn with no timeout (OS reaps on process exit).
+
+A guard prevents concurrent turns on the same thread — `message.send`
+checks `turnRegistry.status(threadId)` and throws `TURN_IN_PROGRESS`
+if one is already active.
+
+## Thread naming side-call
+
+On `workspace.thread.start`, a background `generateText()` call
+(Haiku) generates a short title. The prompt includes workspace `cwd`
+for project context. Flow:
+
+1. Thread created with truncated prompt (first 127 chars) as name.
+2. Background naming call fires (async, not awaited by main turn).
+3. On success: thread name updated, `thread.renamed` push event sent.
+4. On failure: silently kept the truncated name.
+
+## Environment and PATH
+
+### Environment variable overrides
+
+Settings stores user-defined env vars (`settings.env`). Every CLI
+spawn inherits: `{ ...process.env, ...settings.env }`. This lets
+users set API keys, proxy configs, etc. without modifying shell
+profiles.
+
+### macOS PATH resolution at startup
+
+Electron launched from Finder/Dock inherits a minimal PATH that
+typically doesn't include `~/.local/bin` or `/opt/homebrew/bin`.
+`main.ts` runs `fixPath()` synchronously at boot:
+
+```
+execFileSync(userShell, ["-ilc", 'echo -n "$PATH"'], { timeout: 2000 })
+```
+
+Validates output (must start with `/`, contain `:`), then overwrites
+`process.env.PATH`. Falls back to Electron's default if validation
+fails. This ensures `spawn("claude", ...)` resolves the binary.
+
+## Summary of all spawn sites
+
+| File | Method | Pattern | Format | Timeout |
+|------|--------|---------|--------|---------|
+| `claude-cli.service.ts` | `stream()` | Streaming | NDJSON | None |
+| `claude-cli.service.ts` | `generateText()` | One-shot | text | 30s |
+| `settings.rpc.ts` | `check()` | Health | text/JSON | 5s |
+| `main.ts` | `fixPath()` | Bootstrap | N/A | 2s |

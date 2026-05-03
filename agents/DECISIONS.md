@@ -9,6 +9,68 @@ entry with a later date. For the bar of what gets logged here vs. an
 inline `// WHY:` comment vs. nowhere, see CLAUDE.md _Implementation
 Rules_.
 
+## 2026-05-03 — NestJS application context in Electron's main process
+
+The main process boots a full NestJS `ApplicationContext` (not an HTTP
+server). Services get proper DI, module boundaries, and lifecycle hooks
+— and they unit-test without Electron. Alternatives: raw Node scripts
+(no DI, sprawling globals) or Express (unused HTTP listener, port
+binding for no local-only benefit).
+
+## 2026-05-03 — No REST API; IPC-only communication
+
+Despite using NestJS, Effie exposes zero HTTP endpoints. All
+renderer↔main communication is Electron IPC (one RPC channel, one push
+channel). REST would add an HTTP listener, port binding, and CORS for
+a single-window desktop app that already has a faster in-process path.
+
+## 2026-05-03 — Session resumption via `--resume`, not client-side replay
+
+Threads store Claude's `session_id` and pass `--resume <id>` on the
+next turn. Alternative was replaying all prior messages client-side,
+but Claude Code owns its session files and resumption is cheaper than
+reconstructing context. Trade-off: sessions are opaque — if Claude's
+session files are deleted, the thread loses its memory.
+
+## 2026-05-03 — macOS PATH resolution at boot via login shell
+
+Electron launched from Finder/Dock inherits a minimal PATH (~3 entries).
+`main.ts` runs `execFileSync(shell, ["-ilc", "echo -n $PATH"])` on
+startup to capture the user's real PATH so `spawn("claude", ...)`
+resolves. Blocking call (~200ms typical, 2s max timeout). Only runs on
+macOS; Linux/Windows PATH is typically inherited correctly.
+
+## 2026-05-03 — Turn cancellation: SIGTERM → 2s timeout → SIGKILL
+
+Graceful first (SIGTERM lets Claude clean up temp files), then hard kill
+after 2 seconds if still running. `cancelAll()` on app quit sends
+SIGTERM only (no timeout — OS reaps children when parent exits). The
+2s grace window balances responsiveness with cleanup.
+
+## 2026-05-03 — Mandatory system prompt injected via `--append-system-prompt`
+
+Every turn appends a Handlebars-rendered system prompt instructing
+Claude to never ask for permission, never ask clarifying questions,
+never enter plan mode, and stop if unsure. This is the mechanism that
+makes `claude --print` (non-interactive) work without mid-stream
+approval prompts. Coupled with `--permission-mode auto`.
+
+## 2026-05-03 — Hardcoded model list; no dynamic discovery from CLI
+
+IDEA.md specifies `haiku`, `sonnet[1m]`, `opus[1m]` as a static list.
+Dynamic `claude models list` adds network latency at startup, version
+skew risk, and UI complexity (unknown model capabilities). The list
+changes infrequently enough to update manually.
+
+## 2026-05-03 — No loading states for in-process reads (implementation rule enforcement)
+
+Per CLAUDE.md: SQLite + main-process IPC completes in a single
+microtask. Skeletons/spinners for workspace lists, thread metadata, or
+directory browsing are a one-frame flash with no informational value.
+Only genuinely slow operations (CLI streaming, network) get progress UI.
+Zustand selectors and TanStack Query resolve synchronously after first
+fetch.
+
 ## 2026-05-02 — Thread creation merged with first message; auto-naming uses workspace context
 
 Threads no longer exist before the first prompt. `workspace.thread.start`

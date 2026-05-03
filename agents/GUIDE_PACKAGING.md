@@ -15,6 +15,45 @@ solved.
   see `src/main.ts` and `vite.main.config.ts`).
 - _Backend_: NestJS 11, TypeORM 0.3, `better-sqlite3` (native module).
 - _Native module unpacking_: `@electron-forge/plugin-auto-unpack-natives`.
+- _Renderer_: React 19 + Tailwind CSS v4 via `@tailwindcss/vite` plugin
+  (no postcss.config.js needed) + `@vitejs/plugin-react`.
+
+## Development workflow
+
+| Command | What it does |
+|---------|-------------|
+| `npm start` | `electron-forge start` — builds all three Vite targets (main, preload, renderer) in dev mode with HMR, launches Electron. |
+| `npm run package` | Builds + packages into `out/` without creating distributables. Good for quick smoke tests. |
+| `npm run make` | Full pipeline: build → package → create distributable artifacts (ZIP on macOS). |
+| `npm run lint` | ESLint + Prettier check (no writes). |
+| `npm run lint:fix` | ESLint + Prettier auto-fix. |
+
+### Build output locations
+
+| Target | Dev output | Production output |
+|--------|-----------|------------------|
+| Main process | `.vite/build/main.js` | Same (copied into asar) |
+| Preload script | `.vite/build/preload.js` | Same (copied into asar) |
+| Renderer | `.vite/renderer/main_window/` | Same (copied into asar) |
+| Distributable | — | `out/make/zip/darwin-arm64/` |
+
+### Vite configuration triad
+
+- `vite.main.config.ts` — Main process: SWC for NestJS decorators,
+  `oxc: false`, external native modules + optional peers, Rollup
+  externalization rules.
+- `vite.preload.config.ts` — Preload: minimal (empty config), no
+  special processing needed.
+- `vite.renderer.config.ts` — Renderer: `@vitejs/plugin-react` for
+  JSX, `@tailwindcss/vite` for Tailwind v4, path alias `@` → `./src`.
+
+### TypeScript compilation notes
+
+`tsconfig.json` enables `experimentalDecorators` + `emitDecoratorMetadata`
+for NestJS DI. These flags trigger _both_ Vite 8's Oxc transformer and
+our SWC plugin — a conflict resolved by `oxc: false` in the main config
+(see symptom 1 below). Module resolution is set to `bundler` so
+TypeScript defers all resolution to Vite.
 
 The packaging flow that matters:
 
@@ -567,3 +606,29 @@ and watching for `Cannot find module`.
   module-vs-file filter behavior.
 - NestJS package.json `peerDependenciesMeta` for the canonical
   optional-peer list.
+
+## Forge plugins and security fuses
+
+`forge.config.ts` registers four plugins:
+
+1. **AutoUnpackNativesPlugin** — extracts `.node` files from the asar
+   to `app.asar.unpacked/node_modules/`. Required for `better-sqlite3`.
+2. **VitePlugin** — orchestrates the three Vite builds (main, preload,
+   renderer) and wires HMR for dev mode.
+3. **FusesPlugin** — applies Electron security fuses before code signing:
+   - `RunAsNode: false` (prevents `ELECTRON_RUN_AS_NODE` abuse)
+   - `EnableCookieEncryption: true`
+   - `EnableEmbeddedAsarIntegrityValidation: true`
+   - `OnlyLoadAppFromAsar: true` (sandboxing)
+4. **Makers** — platform-specific distributables:
+   - `MakerZIP` (macOS primary)
+   - `MakerSquirrel` (Windows)
+   - `MakerDeb`, `MakerRpm` (Linux)
+
+### Renderer security posture
+
+The `BrowserWindow` is configured with:
+- `contextIsolation: true` — prevents prototype pollution
+- `nodeIntegration: false` — no `require()` in renderer
+- `sandbox: false` — allows native modules via preload but still isolated
+- `titleBarStyle: "hidden"` — frameless macOS window with drag region

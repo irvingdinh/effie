@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { PromptInput } from "@/renderer/components/molecules/prompt-input";
 import { Card } from "@/renderer/components/ui/card";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
 import { rpc } from "@/renderer/lib/rpc";
@@ -13,12 +14,12 @@ import {
   PendingBubble,
   StreamingBubble,
 } from "./messages";
-import { PromptInput } from "./prompt-input";
 
 export const ThreadPage = () => {
   const params = useParams({ strict: false });
   const threadId = params.threadId;
   const workspaceId = params.workspaceId;
+  const queryClient = useQueryClient();
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -31,6 +32,28 @@ export const ThreadPage = () => {
     queryFn: () => rpc("workspace.message.list", { threadId: threadId! }),
     enabled: !!threadId,
   });
+
+  const mutation = useMutation({
+    mutationFn: (content: string) =>
+      rpc("workspace.message.send", { threadId: threadId!, content }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["threads", workspaceId],
+      });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
+    },
+  });
+
+  const handleSubmit = async (content: string): Promise<void> => {
+    await mutation.mutateAsync(content);
+  };
+
+  const handleStop = () => {
+    void rpc("workspace.message.stop", { threadId: threadId! });
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto" });
@@ -62,7 +85,13 @@ export const ThreadPage = () => {
         )}
       </ScrollArea>
 
-      <PromptInput threadId={threadId} workspaceId={workspaceId} />
+      <PromptInput
+        onSubmit={handleSubmit}
+        isPending={mutation.isPending}
+        isStreaming={isInProgress}
+        onStop={handleStop}
+        autoFocusKey={threadId}
+      />
     </Card>
   );
 };

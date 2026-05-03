@@ -22,17 +22,18 @@ the directory level so the map survives refactors.
 
 - `src/app/` — NestJS application context running in Electron's main
   process. Contains the RPC dispatcher, core wiring (config, db,
-  events), filesystem capabilities, and the workspace + thread feature
-  module.
+  events, push service), filesystem capabilities, workspace + thread
+  feature module, and settings feature module.
 - `src/renderer/` — React app loaded into the `BrowserWindow`. Pages
   (router targets), the layout shell, molecule components, shadcn UI
   primitives, hooks, and the renderer's RPC client.
-- `src/shared/` — code shared between main and renderer (today: the
-  RPC contract — zod schemas + derived types).
+- `src/shared/` — code shared between main and renderer (the RPC
+  contract — zod schemas + derived types, and the push event contract
+  — typed event discriminated union + content block types).
 - `src/main.ts` / `src/preload.ts` — Electron entry points. `main.ts`
-  boots the Nest container and creates the `BrowserWindow`;
-  `preload.ts` exposes a single `window.api.invoke` over
-  `contextBridge`.
+  boots the Nest container, creates the `BrowserWindow`, and resolves
+  the shell PATH on macOS; `preload.ts` exposes `window.api.invoke`
+  (RPC) and `window.api.on` (push events) over `contextBridge`.
 - `agents/` — `IDEA.md` (vision), `DECISIONS.md` (decision log),
   `GUIDE_*.md` (operational lessons).
 

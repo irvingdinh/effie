@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { AlertCircleIcon, SendHorizonalIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,63 +6,55 @@ import { Alert, AlertDescription } from "@/renderer/components/ui/alert";
 import { Button } from "@/renderer/components/ui/button";
 import { Field } from "@/renderer/components/ui/field";
 import { Textarea } from "@/renderer/components/ui/textarea";
-import { rpc, RpcError } from "@/renderer/lib/rpc";
-import { useTurnStore } from "@/renderer/stores/turn-store";
+
+interface PromptInputProps {
+  onSubmit: (content: string) => Promise<void>;
+  isPending?: boolean;
+  isStreaming?: boolean;
+  onStop?: () => void;
+  error?: string | null;
+  autoFocusKey?: string;
+}
 
 export const PromptInput = ({
-  threadId,
-  workspaceId,
-}: {
-  threadId: string;
-  workspaceId: string;
-}) => {
-  const queryClient = useQueryClient();
+  onSubmit,
+  isPending = false,
+  isStreaming = false,
+  onStop,
+  error: externalError = null,
+  autoFocusKey,
+}: PromptInputProps) => {
   const [draft, setDraft] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const turnStatus = useTurnStore((s) => s.getStatus(threadId));
-  const isInProgress = turnStatus === "in_progress";
-
-  const mutation = useMutation({
-    mutationFn: (content: string) =>
-      rpc("workspace.message.send", { threadId, content }),
-    onSuccess: async () => {
-      setDraft("");
-      await queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
-      await queryClient.invalidateQueries({
-        queryKey: ["threads", workspaceId],
-      });
-    },
-    onError: (err) => {
-      setSubmitError(err instanceof RpcError ? err.message : String(err));
-      void queryClient.invalidateQueries({ queryKey: ["messages", threadId] });
-    },
-  });
-
   useEffect(() => {
     textareaRef.current?.focus();
-  }, [threadId]);
+  }, [autoFocusKey]);
 
   const trimmed = draft.trim();
-  const canSend = trimmed.length > 0 && !isInProgress;
+  const canSend = trimmed.length > 0 && !isPending && !isStreaming;
 
-  const submit = () => {
+  const submit = async () => {
     if (!canSend) return;
     setSubmitError(null);
-    mutation.mutate(trimmed);
-  };
-
-  const handleStop = () => {
-    void rpc("workspace.message.stop", { threadId });
+    try {
+      await onSubmit(trimmed);
+      setDraft("");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      setSubmitError(message);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   };
+
+  const displayedError = externalError ?? submitError;
 
   return (
     <div
@@ -72,17 +63,17 @@ export const PromptInput = ({
         "border-t border-t-neutral-100 dark:border-t-black",
       )}
     >
-      {submitError ? (
+      {displayedError ? (
         <Alert variant="destructive">
           <AlertCircleIcon />
-          <AlertDescription>{submitError}</AlertDescription>
+          <AlertDescription>{displayedError}</AlertDescription>
         </Alert>
       ) : null}
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
         className="flex flex-col gap-2"
       >
@@ -99,11 +90,11 @@ export const PromptInput = ({
 
         <div className="flex">
           <div className="ml-auto">
-            {isInProgress ? (
+            {isStreaming && onStop ? (
               <Button
                 type="button"
                 variant="destructive"
-                onClick={handleStop}
+                onClick={onStop}
                 aria-label="Stop"
               >
                 <SquareIcon /> Stop
