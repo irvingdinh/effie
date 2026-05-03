@@ -6,6 +6,7 @@ import { statSync } from "fs";
 import { isAbsolute } from "path";
 import { Repository } from "typeorm";
 
+import { ThreadEntity } from "@/app/core/entities/thread.entity";
 import { WorkspaceEntity } from "@/app/core/entities/workspace.entity";
 import { RpcError } from "@/app/rpc";
 import {
@@ -19,6 +20,8 @@ export class WorkspaceService {
   constructor(
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
+    @InjectRepository(ThreadEntity)
+    private readonly threadRepository: Repository<ThreadEntity>,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -85,5 +88,40 @@ export class WorkspaceService {
 
     await this.workspaceRepository.delete({ id });
     return { id };
+  }
+
+  async listForNavigator() {
+    const [allWorkspaces, allThreads] = await Promise.all([
+      this.workspaceRepository.find(),
+      this.threadRepository.find({ order: { lastActivityAt: "DESC" } }),
+    ]);
+
+    const workspaceMap = new Map(allWorkspaces.map((w) => [w.id, w]));
+
+    const latestActivity = new Map<string, Date>();
+    for (const t of allThreads) {
+      if (!latestActivity.has(t.workspaceId)) {
+        latestActivity.set(t.workspaceId, t.lastActivityAt);
+      }
+    }
+
+    const workspaces = [...allWorkspaces].sort((a, b) => {
+      const aTime = latestActivity.get(a.id)?.getTime() ?? 0;
+      const bTime = latestActivity.get(b.id)?.getTime() ?? 0;
+      if (bTime !== aTime) return bTime - aTime;
+      return a.name.localeCompare(b.name);
+    });
+
+    const threads = allThreads.map((t) => ({
+      id: t.id,
+      workspaceId: t.workspaceId,
+      name: t.name,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      lastActivityAt: t.lastActivityAt,
+      workspaceName: workspaceMap.get(t.workspaceId)?.name ?? "",
+    }));
+
+    return { workspaces, threads };
   }
 }

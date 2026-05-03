@@ -167,6 +167,26 @@ const settingsHealthCheck = {
   response: healthCheckResponseSchema,
 };
 
+const navigatorThreadSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  name: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  lastActivityAt: z.date(),
+  workspaceName: z.string(),
+});
+
+export type NavigatorThread = z.infer<typeof navigatorThreadSchema>;
+
+const workspaceNavigatorList = {
+  request: z.object({}),
+  response: z.object({
+    workspaces: z.array(workspaceSchema),
+    threads: z.array(navigatorThreadSchema),
+  }),
+};
+
 const filesystemDirectoryList = {
   // `path` is optional; when omitted, the backend lists the user's
   // home directory and returns the resolved path in the response.
@@ -194,6 +214,7 @@ export const rpcContract = {
   "workspace.message.send": workspaceMessageSend,
   "workspace.message.list": workspaceMessageList,
   "workspace.message.stop": workspaceMessageStop,
+  "workspace.navigator.list": workspaceNavigatorList,
   "settings.settings.get": settingsSettingsGet,
   "settings.settings.update": settingsSettingsUpdate,
   "settings.health.check": settingsHealthCheck,

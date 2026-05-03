@@ -28,6 +28,15 @@ export class WorkspaceRpc {
   ): Promise<RpcResponse<"workspace.workspace.delete">> {
     return this.workspaceService.delete(payload.id);
   }
+
+  @RpcHandler("workspace.navigator.list")
+  async navigatorList(): Promise<RpcResponse<"workspace.navigator.list">> {
+    const { workspaces, threads } = await this.workspaceService.listForNavigator();
+    return {
+      workspaces: workspaces.map(toDto),
+      threads,
+    };
+  }
 }
 
 const toDto = (entity: {

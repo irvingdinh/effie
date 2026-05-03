@@ -4,6 +4,8 @@ import { AppAside } from "@/renderer/components/layout/app-layout/app-aside";
 import { AppFooter } from "@/renderer/components/layout/app-layout/app-footer";
 import { AppHeader } from "@/renderer/components/layout/app-layout/app-header";
 import { AppSidebar } from "@/renderer/components/layout/app-layout/app-sidebar";
+import { QuickNavigator } from "@/renderer/components/molecules/quick-navigator";
+import { WorkspaceSwitcher } from "@/renderer/components/molecules/workspace-switcher";
 
 export const AppLayout = ({ children }: { children: ReactNode }) => {
   return (
@@ -21,6 +23,9 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
       </div>
 
       <AppFooter />
+
+      <QuickNavigator />
+      <WorkspaceSwitcher />
     </div>
   );
 };
