@@ -234,6 +234,17 @@ const filesystemDirectoryList = {
   }),
 };
 
+const rendererExportPng = {
+  request: z.object({
+    dataUrl: z.string().refine((s) => s.startsWith("data:image/png;base64,")),
+    suggestedName: z.string().optional(),
+  }),
+  response: z.object({
+    saved: z.boolean(),
+    path: z.string().optional(),
+  }),
+};
+
 // RPC method names follow the convention `<module>.<object>.<action>`:
 //   - module: bounded context (workspace, filesystem, ...)
 //   - object: resource type within the module (workspace, directory, file, ...)
@@ -254,6 +265,7 @@ export const rpcContract = {
   "settings.settings.update": settingsSettingsUpdate,
   "settings.health.check": settingsHealthCheck,
   "filesystem.directory.list": filesystemDirectoryList,
+  "renderer.export.png": rendererExportPng,
 } as const;
 
 export type RpcContract = typeof rpcContract;
