@@ -5,7 +5,11 @@ import { RpcError } from "@/app/rpc";
 import { SettingsService } from "@/app/settings/services";
 import chatSystemPromptTemplate from "@/app/workspace/templates/chat-system-prompt.hbs?raw";
 import type { ContentBlock } from "@/shared/push";
-import { rpcErrorCodes } from "@/shared/rpc";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_PERMISSION_MODE,
+  rpcErrorCodes,
+} from "@/shared/rpc";
 
 import { TemplateService } from "./template.service";
 
@@ -13,6 +17,9 @@ export interface ClaudeCliStreamParams {
   prompt: string;
   cwd: string;
   sessionId?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  permissionMode?: string | null;
   onContentBlock: (block: ContentBlock) => void;
 }
 
@@ -28,10 +35,6 @@ export interface ClaudeCliStreamResult {
   durationMs?: number;
   totalCostUsd?: number;
 }
-
-// WHY: matches IDEA.md defaults until per-thread settings overrides land.
-const DEFAULT_MODEL = "opus[1m]";
-const DEFAULT_PERMISSION_MODE = "auto";
 
 @Injectable()
 export class ClaudeCliService {
@@ -258,14 +261,18 @@ export class ClaudeCliService {
   }
 
   private buildArgs(params: ClaudeCliStreamParams): string[] {
+    const model = params.model ?? DEFAULT_MODEL;
+    const permissionMode = params.permissionMode ?? DEFAULT_PERMISSION_MODE;
+
     const args: string[] = [
       "--print",
       "--output-format",
       "stream-json",
       "--model",
-      DEFAULT_MODEL,
+      model,
       "--permission-mode",
-      DEFAULT_PERMISSION_MODE,
+      permissionMode,
+      ...(params.effort ? ["--effort", params.effort] : []),
       "--append-system-prompt",
       this.templateService.render(chatSystemPromptTemplate),
     ];

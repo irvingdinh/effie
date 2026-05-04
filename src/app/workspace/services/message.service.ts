@@ -14,6 +14,7 @@ import { TurnRegistryService } from "@/app/workspace/services/turn-registry.serv
 import threadNamingPromptTemplate from "@/app/workspace/templates/thread-naming-prompt.hbs?raw";
 import {
   type Message,
+  type ThreadSettings,
   rpcErrorCodes,
 } from "@/shared/rpc";
 
@@ -39,6 +40,7 @@ export class MessageService {
   async send(input: {
     threadId: string;
     content: string;
+    settings?: ThreadSettings;
   }): Promise<{ userMessage: Message }> {
     const thread = await this.threadRepository.findOne({
       where: { id: input.threadId },
@@ -67,6 +69,20 @@ export class MessageService {
       );
     }
 
+    if (input.settings) {
+      await this.threadRepository.update(
+        { id: thread.id },
+        {
+          model: input.settings.model,
+          effort: input.settings.effort,
+          permissionMode: input.settings.permissionMode,
+        },
+      );
+      thread.model = input.settings.model;
+      thread.effort = input.settings.effort;
+      thread.permissionMode = input.settings.permissionMode;
+    }
+
     const userMessage: Message = {
       id: randomUUID(),
       threadId: thread.id,
@@ -84,6 +100,7 @@ export class MessageService {
   async start(input: {
     workspaceId: string;
     content: string;
+    settings?: ThreadSettings;
   }): Promise<{ thread: ThreadEntity; userMessage: Message }> {
     const workspace = await this.workspaceRepository.findOne({
       where: { id: input.workspaceId },
@@ -99,6 +116,20 @@ export class MessageService {
       workspaceId: input.workspaceId,
       name: input.content,
     });
+
+    if (input.settings) {
+      await this.threadRepository.update(
+        { id: thread.id },
+        {
+          model: input.settings.model,
+          effort: input.settings.effort,
+          permissionMode: input.settings.permissionMode,
+        },
+      );
+      thread.model = input.settings.model;
+      thread.effort = input.settings.effort;
+      thread.permissionMode = input.settings.permissionMode;
+    }
 
     const userMessage: Message = {
       id: randomUUID(),
@@ -139,6 +170,9 @@ export class MessageService {
       prompt,
       cwd: workspace.cwd,
       sessionId: thread.sessionId,
+      model: thread.model,
+      effort: thread.effort,
+      permissionMode: thread.permissionMode,
       onContentBlock: (block) => {
         const turn = this.turnRegistry.get(thread.id);
         if (turn) turn.contentBlocks.push(block);

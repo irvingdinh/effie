@@ -3,6 +3,36 @@ import { z } from "zod";
 export const WORKSPACE_NAME_MAX_LENGTH = 127;
 export const THREAD_NAME_MAX_LENGTH = 127;
 
+export const modelOptions = [
+  "claude-haiku-4-5",
+  "claude-sonnet-latest[1m]",
+  "claude-opus-latest[1m]",
+] as const;
+
+export const effortOptions = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export const permissionModeOptions = ["auto", "bypassPermissions"] as const;
+
+export const DEFAULT_MODEL: ThreadModel = "claude-opus-latest[1m]";
+export const DEFAULT_EFFORT: ThreadEffort = "max";
+export const DEFAULT_PERMISSION_MODE: ThreadPermissionMode = "bypassPermissions";
+
+export const threadModelSchema = z.enum(modelOptions);
+export const threadEffortSchema = z.enum(effortOptions);
+export const threadPermissionModeSchema = z.enum(permissionModeOptions);
+
+export type ThreadModel = z.infer<typeof threadModelSchema>;
+export type ThreadEffort = z.infer<typeof threadEffortSchema>;
+export type ThreadPermissionMode = z.infer<typeof threadPermissionModeSchema>;
+
+export const threadSettingsSchema = z.object({
+  model: threadModelSchema,
+  effort: threadEffortSchema,
+  permissionMode: threadPermissionModeSchema,
+});
+
+export type ThreadSettings = z.infer<typeof threadSettingsSchema>;
+
 export const settingsSchema = z.object({
   claude: z
     .object({
@@ -43,6 +73,9 @@ export const threadSchema = z.object({
   updatedAt: z.date(),
   lastActivityAt: z.date(),
   status: z.enum(["idle", "in_progress"]).default("idle"),
+  model: threadModelSchema.nullable(),
+  effort: threadEffortSchema.nullable(),
+  permissionMode: threadPermissionModeSchema.nullable(),
 });
 
 export type Thread = z.infer<typeof threadSchema>;
@@ -86,6 +119,7 @@ const workspaceThreadStart = {
   request: z.object({
     workspaceId: z.string(),
     content: z.string().min(1),
+    settings: threadSettingsSchema.optional(),
   }),
   response: z.object({
     thread: threadSchema,
@@ -121,6 +155,7 @@ const workspaceMessageSend = {
   request: z.object({
     threadId: z.string(),
     content: z.string().min(1),
+    settings: threadSettingsSchema.optional(),
   }),
   response: z.object({
     userMessage: messageSchema,

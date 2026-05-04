@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { PromptInput } from "@/renderer/components/molecules/prompt-input";
 import { Card, CardContent } from "@/renderer/components/ui/card";
 import { rpc } from "@/renderer/lib/rpc";
+import type { ThreadSettings } from "@/shared/rpc";
 
 export const WorkspacePage = () => {
   const { workspaceId } = useParams({ strict: false });
@@ -11,8 +12,12 @@ export const WorkspacePage = () => {
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
-    mutationFn: (content: string) =>
-      rpc("workspace.thread.start", { workspaceId: workspaceId!, content }),
+    mutationFn: (vars: { content: string; settings: ThreadSettings }) =>
+      rpc("workspace.thread.start", {
+        workspaceId: workspaceId!,
+        content: vars.content,
+        settings: vars.settings,
+      }),
     onSuccess: async (data) => {
       await queryClient.invalidateQueries({
         queryKey: ["threads", workspaceId],
@@ -24,8 +29,11 @@ export const WorkspacePage = () => {
     },
   });
 
-  const handleSubmit = async (content: string): Promise<void> => {
-    await mutation.mutateAsync(content);
+  const handleSubmit = async (
+    content: string,
+    settings: ThreadSettings,
+  ): Promise<void> => {
+    await mutation.mutateAsync({ content, settings });
   };
 
   if (!workspaceId) {

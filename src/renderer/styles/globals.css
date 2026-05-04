@@ -130,5 +130,9 @@
 
   html {
     @apply font-sans antialiased;
+    -webkit-text-size-adjust: 100%;
+    font-feature-settings: "cv01", "cv02", "cv03", "cv04";
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
   }
 }

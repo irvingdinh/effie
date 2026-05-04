@@ -38,4 +38,13 @@ export class ThreadEntity {
   // `--resume` on subsequent turns. Null means "no turn has happened yet".
   @Column({ type: "text", nullable: true })
   sessionId!: string | null;
+
+  @Column({ type: "text", nullable: true })
+  model!: string | null;
+
+  @Column({ type: "text", nullable: true })
+  effort!: string | null;
+
+  @Column({ type: "text", nullable: true })
+  permissionMode!: string | null;
 }

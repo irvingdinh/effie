@@ -53,6 +53,9 @@ export class MessageRpc {
     createdAt: Date;
     updatedAt: Date;
     lastActivityAt: Date;
+    model?: string | null;
+    effort?: string | null;
+    permissionMode?: string | null;
   }): Thread {
     return {
       id: entity.id,
@@ -62,6 +65,10 @@ export class MessageRpc {
       updatedAt: entity.updatedAt,
       lastActivityAt: entity.lastActivityAt,
       status: this.turnRegistry.status(entity.id),
+      model: (entity.model as Thread["model"]) ?? null,
+      effort: (entity.effort as Thread["effort"]) ?? null,
+      permissionMode:
+        (entity.permissionMode as Thread["permissionMode"]) ?? null,
     };
   }
 }
